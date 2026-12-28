@@ -151,8 +151,25 @@ index 5e5ecab..ed9342a 100644
  	ConsoleOverlayPage consoleOverlayPage = ConsoleOverlayPage::Root;
  	int consoleOverlayIndex = 0;
  	// First visible row. The list is taller than the canvas once HUD scale shrinks it.
+diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp
+index db734a1..faa5dee 100644
+--- a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp
++++ b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp
+@@ -2713,12 +2713,6 @@ void D3D11RenderDevice::DrawComplexSurfaceFaces(const ComplexSurfaceInfo& info)
+ 	vec4 color = info.editorcolor ? *info.editorcolor : vec4(1.0f);
+ 	color = vec4(color.r * WorldDim, color.g * WorldDim, color.b * WorldDim, color.a);
+ 
+-	// Geometry relief first: when it takes the surface it writes every vertex itself, the
+-	// displaced ones included. A refusal - no usable height map, out of budget, too far away -
+-	// falls through to the plain polygon below, so the worst case is flat geometry and never a
+-	// missing surface.
+-		return;
+-
+ 	auto pts = info.facet->Vertices;
+ 	uint32_t vcount = info.facet->VertexCount;
+ 
 diff --git a/uwp/AppxManifest.xml b/uwp/AppxManifest.xml
-index b128687..8c9ef88 100644
+index b128687..c078ad5 100644
 --- a/uwp/AppxManifest.xml
 +++ b/uwp/AppxManifest.xml
 @@ -8,7 +8,7 @@
@@ -160,7 +177,7 @@ index b128687..8c9ef88 100644
        Name="Rockso85.SurrealX"
        Publisher="CN=SurrealUWPDev"
 -      Version="1.0.0.0"
-+      Version="1.0.5.0"
++      Version="1.0.6.0"
        ProcessorArchitecture="x64" />
  
    <Properties>
