@@ -238,16 +238,17 @@ index 2ad4f5b..6e5825a 100644
          }
 diff --git a/uwp/src/ftp_sync.cpp b/uwp/src/ftp_sync.cpp
 new file mode 100644
-index 0000000..a2dec7a
+index 0000000..7cf8353
 --- /dev/null
 +++ b/uwp/src/ftp_sync.cpp
-@@ -0,0 +1,411 @@
+@@ -0,0 +1,412 @@
 +// Startup game-folder picker: USB (read in place) or FTP (copied into LocalState).
 +// The FTP address and login are typed in the app and kept in LocalState\server.txt.
 +#include <winsock2.h>
 +#include <ws2tcpip.h>
 +#include <windows.h>
 +#include <winrt/Windows.Foundation.h>
++#include <winrt/Windows.Foundation.Collections.h>
 +#include <winrt/Windows.UI.Core.h>
 +#include <winrt/Windows.UI.Popups.h>
 +#include <winrt/Windows.UI.ViewManagement.h>
