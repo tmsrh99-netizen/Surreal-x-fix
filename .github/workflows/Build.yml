@@ -5,9 +5,17 @@ jobs:
     runs-on: windows-2022
     steps:
       - run: git config --global core.autocrlf false
+      # The Surreal X source, pinned to the version the patch was made from.
       - uses: actions/checkout@v4
+        with:
+          repository: Rockso85/Surreal-X
+          ref: c9cdad42ebf7f245dabb7ef7c644be000bb1f870
+      # This repository, which only needs to hold the patch and this file.
+      - uses: actions/checkout@v4
+        with:
+          path: mine
       - name: Apply FTP patch
-        run: git apply surreal-x-ftp.patch
+        run: git apply mine/surreal-x-ftp.patch
       - name: Pack engine resources
         shell: pwsh
         run: |
