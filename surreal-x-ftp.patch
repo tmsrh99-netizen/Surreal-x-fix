@@ -151,48 +151,19 @@ index 5e5ecab..ed9342a 100644
  	ConsoleOverlayPage consoleOverlayPage = ConsoleOverlayPage::Root;
  	int consoleOverlayIndex = 0;
  	// First visible row. The list is taller than the canvas once HUD scale shrinks it.
-diff --git a/src/SurrealEngine/SurrealEngine/GameApp.cpp b/src/SurrealEngine/SurrealEngine/GameApp.cpp
-index b2cfe75..5bfc875 100644
---- a/src/SurrealEngine/SurrealEngine/GameApp.cpp
-+++ b/src/SurrealEngine/SurrealEngine/GameApp.cpp
-@@ -18,6 +18,9 @@ extern "C" void SurrealStageLog(const char* msg);
- #include "Utils/File.h"
- #include <stdexcept>
- #include <iostream>
-+#if defined(SURREAL_CONSOLE)
-+#include <windows.h>
-+#endif
- 
- int GameApp::main(Array<std::string> args)
- {
-@@ -47,6 +50,10 @@ int GameApp::main(Array<std::string> args)
- #if defined(SURREAL_CONSOLE)
- 		// No command line on the console: Xbox Dev Mode maps the USB drive to E:, and the game
- 		// data is copied there as E:\Unreal (System/, Maps/, Textures/, *.u ...).
-+		char ftpDir[1024];
-+		DWORD len = GetEnvironmentVariableA("SURREAL_GAMEDIR", ftpDir, sizeof(ftpDir));
-+		if (gameDir.empty() && len > 0 && len < sizeof(ftpDir))
-+			gameDir = ftpDir;
- 		if (gameDir.empty())
- 			gameDir = "E:\\Unreal";
- #endif
-@@ -55,6 +62,12 @@ int GameApp::main(Array<std::string> args)
- 			STAGE("gameapp: scanning game folder");
- 			GameLaunchInfo info = GameFolderSelection::GetLaunchInfoForFolder(gameDir);
- 			STAGE("gameapp: game folder recognised");
-+#if defined(SURREAL_CONSOLE)
-+			char mapUrl[256];
-+			DWORD urlLen = GetEnvironmentVariableA("SURREAL_URL", mapUrl, sizeof(mapUrl));
-+			if (urlLen > 0 && urlLen < sizeof(mapUrl))
-+				info.url = mapUrl;
-+#endif
- 			if (info.gameName.empty())
- 				throw std::runtime_error("Not a recognised Unreal game folder: " + gameDir);
- 
 diff --git a/uwp/AppxManifest.xml b/uwp/AppxManifest.xml
-index b128687..be4688c 100644
+index b128687..617d945 100644
 --- a/uwp/AppxManifest.xml
 +++ b/uwp/AppxManifest.xml
+@@ -8,7 +8,7 @@
+   <Identity
+       Name="Rockso85.SurrealX"
+       Publisher="CN=SurrealUWPDev"
+-      Version="1.0.0.0"
++      Version="1.0.2.0"
+       ProcessorArchitecture="x64" />
+ 
+   <Properties>
 @@ -54,6 +54,7 @@
  
    <Capabilities>
@@ -236,12 +207,35 @@ index 2ad4f5b..6e5825a 100644
              int result = SurrealConsoleMain();
              Log(L"[SurrealUWP] engine exited with " + std::to_wstring(result));
          }
+diff --git a/uwp/src/engine_entry.cpp b/uwp/src/engine_entry.cpp
+index 474d721..82c723e 100644
+--- a/uwp/src/engine_entry.cpp
++++ b/uwp/src/engine_entry.cpp
+@@ -55,8 +55,16 @@ extern "C" int SurrealConsoleMain()
+ 	// arguments so play starts on the map rather than in Unreal's menu.
+ 	Array<std::string> args;
+ 	args.push_back("SurrealEngine");
+-	args.push_back("--gamedir=E:\\Unreal");
+-	args.push_back("--url=Unreal.unr");
++	// The startup picker passes its choices in these variables.
++	auto env = [](const char* name, const char* fallback) {
++		char value[1024];
++		DWORD len = GetEnvironmentVariableA(name, value, sizeof(value));
++		return std::string(len > 0 && len < sizeof(value) ? value : fallback);
++	};
++	const std::string gameDir = env("SURREAL_GAMEDIR", "E:\\Unreal");
++	args.push_back("--gamedir=" + gameDir);
++	args.push_back("--url=" + env("SURREAL_URL", "Unreal.unr"));
++	SurrealStageLog(("entry: game folder " + gameDir).c_str());
+ 	args.push_back("--noentrymap");
+ 	SurrealStageLog("entry: calling GameApp::main");
+ 
 diff --git a/uwp/src/ftp_sync.cpp b/uwp/src/ftp_sync.cpp
 new file mode 100644
-index 0000000..7cf8353
+index 0000000..3646805
 --- /dev/null
 +++ b/uwp/src/ftp_sync.cpp
-@@ -0,0 +1,412 @@
+@@ -0,0 +1,452 @@
 +// Startup game-folder picker: USB (read in place) or FTP (copied into LocalState).
 +// The FTP address and login are typed in the app and kept in LocalState\server.txt.
 +#include <winsock2.h>
@@ -254,6 +248,7 @@ index 0000000..7cf8353
 +#include <winrt/Windows.UI.ViewManagement.h>
 +#include <algorithm>
 +#include <functional>
++#include <mutex>
 +#include <vector>
 +#include <atomic>
 +#include <cstdio>
@@ -276,11 +271,15 @@ index 0000000..7cf8353
 +        s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
 +        DWORD ms = 30000;
 +        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (char*)&ms, sizeof(ms));
++        int window = 1 << 20;
++        setsockopt(s, SOL_SOCKET, SO_RCVBUF, (char*)&window, sizeof(window));
 +        int rc = connect(s, res->ai_addr, (int)res->ai_addrlen);
 +        freeaddrinfo(res);
 +        if (rc) throw std::runtime_error("cannot connect to " + host + ":" + port);
 +    }
 +};
++
++using Jobs = std::vector<std::pair<std::string, fs::path>>;
 +
 +struct Ftp {
 +    Sock ctl; std::string host, buf;
@@ -322,7 +321,7 @@ index 0000000..7cf8353
 +        if (got < 0) throw std::runtime_error("transfer interrupted: " + c);
 +        reply('2');
 +    }
-+    void mirror(const std::string& remote, const fs::path& local) {
++    void collect(const std::string& remote, const fs::path& local, Jobs& jobs) {
 +        fs::create_directories(local);
 +        std::string listing;
 +        transfer("MLSD " + remote, [&](const char* d, int n) { listing.append(d, n); });
@@ -336,18 +335,20 @@ index 0000000..7cf8353
 +            if (name == "." || name == ".." || name.find_first_of("/\\:") != std::string::npos) continue;
 +            std::string child = remote + "/" + name;
 +            fs::path target = local / fs::u8path(name);
-+            if (facts.find("type=dir;") != std::string::npos) mirror(child, target);
-+            else if (facts.find("type=file;") != std::string::npos && !fs::exists(target)) {
-+                fs::path part = target; part += L".part";
-+                {
-+                    std::ofstream out(part, std::ios::binary);
-+                    transfer("RETR " + child, [&](const char* d, int n) { out.write(d, n); });
-+                    out.close();
-+                    if (!out) throw std::runtime_error("write failed: " + name);
-+                }
-+                fs::rename(part, target);
-+            }
++            if (facts.find("type=dir;") != std::string::npos) collect(child, target, jobs);
++            else if (facts.find("type=file;") != std::string::npos && !fs::exists(target))
++                jobs.emplace_back(child, target);
 +        }
++    }
++    void get(const std::string& remote, const fs::path& target) {
++        fs::path part = target; part += L".part";
++        {
++            std::ofstream out(part, std::ios::binary);
++            transfer("RETR " + remote, [&](const char* d, int n) { out.write(d, n); });
++            out.close();
++            if (!out) throw std::runtime_error("write failed: " + remote);
++        }
++        fs::rename(part, target);
 +    }
 +};
 +}
@@ -399,6 +400,39 @@ index 0000000..7cf8353
 +    if (r.rfind("331", 0) == 0) ftp.cmd("PASS " + v[3], '2');
 +    else if (r.rfind("230", 0) != 0) throw std::runtime_error("login failed: " + r);
 +    ftp.cmd("TYPE I", '2');
++}
++
++// Downloads the missing files over up to four connections at once.
++void mirrorAll(const std::string (&v)[4], const std::string& remote, const fs::path& game, const fs::path& progress) {
++    Jobs jobs;
++    { Ftp ftp; login(ftp, v); ftp.collect(remote, game, jobs); }
++    std::atomic<size_t> next{ 0 }, completed{ 0 };
++    std::atomic<bool> stop{ false };
++    std::mutex lock;
++    std::string error;
++    std::vector<std::thread> workers;
++    for (int w = 0; w < 4; w++)
++        workers.emplace_back([&] {
++            bool connected = false;
++            try {
++                Ftp ftp; login(ftp, v);
++                connected = true;
++                for (size_t i; !stop && (i = next++) < jobs.size();) {
++                    ftp.get(jobs[i].first, jobs[i].second);
++                    size_t n = ++completed;
++                    std::lock_guard<std::mutex> g(lock);
++                    std::ofstream(progress) << n << " of " << jobs.size() << " files copied\n";
++                }
++            }
++            catch (const std::exception& e) {
++                std::lock_guard<std::mutex> g(lock);
++                error = e.what();
++                // A server that limits connections just leaves fewer workers.
++                if (connected) stop = true;
++            }
++        });
++    for (auto& t : workers) t.join();
++    if (completed != jobs.size()) throw std::runtime_error(error);
 +}
 +
 +std::vector<std::string> ftpDirs(const std::string (&v)[4], const std::string& dir) {
@@ -641,8 +675,8 @@ index 0000000..7cf8353
 +            if (!fs::exists(game / L"ftp-complete")) {
 +                ask(L"The game will now be copied. The screen stays blank until it finishes.", { L"Start" });
 +                background([&] {
-+                    Ftp ftp; login(ftp, v);
-+                    ftp.mirror(folder == "/" ? "/." : folder, game);
++                    fs::create_directories(game);
++                    mirrorAll(v, folder == "/" ? "/." : folder, game, root / L"copy-progress.txt");
 +                    std::ofstream(game / L"ftp-complete") << "ok";
 +                });
 +            }
