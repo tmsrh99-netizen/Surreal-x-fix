@@ -152,7 +152,7 @@ index 5e5ecab..ed9342a 100644
  	int consoleOverlayIndex = 0;
  	// First visible row. The list is taller than the canvas once HUD scale shrinks it.
 diff --git a/uwp/AppxManifest.xml b/uwp/AppxManifest.xml
-index b128687..617d945 100644
+index b128687..8c9ef88 100644
 --- a/uwp/AppxManifest.xml
 +++ b/uwp/AppxManifest.xml
 @@ -8,7 +8,7 @@
@@ -160,7 +160,7 @@ index b128687..617d945 100644
        Name="Rockso85.SurrealX"
        Publisher="CN=SurrealUWPDev"
 -      Version="1.0.0.0"
-+      Version="1.0.2.0"
++      Version="1.0.5.0"
        ProcessorArchitecture="x64" />
  
    <Properties>
@@ -232,16 +232,25 @@ index 474d721..82c723e 100644
  
 diff --git a/uwp/src/ftp_sync.cpp b/uwp/src/ftp_sync.cpp
 new file mode 100644
-index 0000000..3646805
+index 0000000..531bfb9
 --- /dev/null
 +++ b/uwp/src/ftp_sync.cpp
-@@ -0,0 +1,452 @@
+@@ -0,0 +1,683 @@
 +// Startup game-folder picker: USB (read in place) or FTP (copied into LocalState).
 +// The FTP address and login are typed in the app and kept in LocalState\server.txt.
 +#include <winsock2.h>
++#include <unknwn.h>
++#include <d3d11.h>
++#include <dxgi1_2.h>
++#include <d2d1_1.h>
++#include <dwrite.h>
++#include <memory>
++#pragma comment(lib, "d2d1.lib")
++#pragma comment(lib, "dwrite.lib")
 +#include <ws2tcpip.h>
 +#include <windows.h>
 +#include <winrt/Windows.Foundation.h>
++#include <winrt/Windows.System.h>
 +#include <winrt/Windows.Foundation.Collections.h>
 +#include <winrt/Windows.UI.Core.h>
 +#include <winrt/Windows.UI.Popups.h>
@@ -261,6 +270,9 @@ index 0000000..3646805
 +namespace fs = std::filesystem;
 +
 +namespace {
++std::atomic<uint64_t> g_bytes{ 0 };
++std::atomic<size_t> g_done{ 0 }, g_total{ 0 };
++std::atomic<uint64_t> g_expected{ 0 };
 +struct Sock {
 +    SOCKET s = INVALID_SOCKET;
 +    ~Sock() { if (s != INVALID_SOCKET) closesocket(s); }
@@ -271,7 +283,7 @@ index 0000000..3646805
 +        s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
 +        DWORD ms = 30000;
 +        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (char*)&ms, sizeof(ms));
-+        int window = 1 << 20;
++        int window = 4 << 20;
 +        setsockopt(s, SOL_SOCKET, SO_RCVBUF, (char*)&window, sizeof(window));
 +        int rc = connect(s, res->ai_addr, (int)res->ai_addrlen);
 +        freeaddrinfo(res);
@@ -279,7 +291,8 @@ index 0000000..3646805
 +    }
 +};
 +
-+using Jobs = std::vector<std::pair<std::string, fs::path>>;
++struct Job { std::string remote; fs::path target; uint64_t size; };
++using Jobs = std::vector<Job>;
 +
 +struct Ftp {
 +    Sock ctl; std::string host, buf;
@@ -308,17 +321,21 @@ index 0000000..3646805
 +        send(ctl.s, out.data(), (int)out.size(), 0);
 +        return reply(expect);
 +    }
-+    template<class F> void transfer(const std::string& c, F sink) {
++    template<class F> void transfer(const std::string& c, F sink, uint64_t restart = 0) {
 +        std::string r = cmd("PASV", '2');
 +        int h1, h2, h3, h4, p1, p2;
 +        size_t at = r.find('(');
 +        if (at == std::string::npos || sscanf_s(r.c_str() + at, "(%d,%d,%d,%d,%d,%d)", &h1, &h2, &h3, &h4, &p1, &p2) != 6)
 +            throw std::runtime_error("bad PASV reply");
 +        Sock data; data.open(host, std::to_string(p1 * 256 + p2));
++        if (restart) cmd("REST " + std::to_string(restart), '3');
 +        cmd(c, '1');
-+        char tmp[65536]; int got;
-+        while ((got = recv(data.s, tmp, sizeof(tmp), 0)) > 0) sink(tmp, got);
++        std::vector<char> big(262144); char* tmp = big.data(); int got;
++        while ((got = recv(data.s, tmp, (int)big.size(), 0)) > 0) { g_bytes += got; sink(tmp, got); }
 +        if (got < 0) throw std::runtime_error("transfer interrupted: " + c);
++        // Close our end first: the server holds back its reply until we do.
++        closesocket(data.s);
++        data.s = INVALID_SOCKET;
 +        reply('2');
 +    }
 +    void collect(const std::string& remote, const fs::path& local, Jobs& jobs) {
@@ -333,18 +350,30 @@ index 0000000..3646805
 +            std::string facts = l.substr(0, sp), name = l.substr(sp + 1);
 +            for (char& ch : facts) ch = (char)tolower((unsigned char)ch);
 +            if (name == "." || name == ".." || name.find_first_of("/\\:") != std::string::npos) continue;
-+            std::string child = remote + "/" + name;
++            std::string child = remote + "/" + name, lower = name;
++            for (char& ch : lower) ch = (char)tolower((unsigned char)ch);
++            // Installer extras and Windows-only files the engine never reads.
++            std::string ext = fs::path(lower).extension().string();
++            if (lower == "help" || lower == "manual" || lower == "directx" || lower == "__redist" || lower == "__support" ||
++                ext == ".dll" || ext == ".msi" || ext == ".pdf" || ext == ".log" || ext == ".bak" || ext == ".zip") continue;
 +            fs::path target = local / fs::u8path(name);
 +            if (facts.find("type=dir;") != std::string::npos) collect(child, target, jobs);
 +            else if (facts.find("type=file;") != std::string::npos && !fs::exists(target))
-+                jobs.emplace_back(child, target);
++                {
++                size_t at = facts.find("size=");
++                jobs.push_back({ child, target, at == std::string::npos ? 0 : strtoull(facts.c_str() + at + 5, nullptr, 10) });
++            }
 +        }
 +    }
 +    void get(const std::string& remote, const fs::path& target) {
 +        fs::path part = target; part += L".part";
++        std::error_code ec;
++        uint64_t have = fs::file_size(part, ec);
++        if (ec) have = 0;
++        if (have && g_expected >= have) g_expected -= have;
 +        {
-+            std::ofstream out(part, std::ios::binary);
-+            transfer("RETR " + remote, [&](const char* d, int n) { out.write(d, n); });
++            std::ofstream out(part, std::ios::binary | (have ? std::ios::app : std::ios::trunc));
++            transfer("RETR " + remote, [&](const char* d, int n) { out.write(d, n); }, have);
 +            out.close();
 +            if (!out) throw std::runtime_error("write failed: " + remote);
 +        }
@@ -363,28 +392,159 @@ index 0000000..3646805
 +    Sleep(16);
 +}
 +
-+// Returns the index of the button pressed.
-+int ask(const std::wstring& text, std::vector<std::wstring> buttons) {
-+    popups::MessageDialog dlg{ winrt::hstring(text) };
-+    for (auto& b : buttons) dlg.Commands().Append(popups::UICommand{ winrt::hstring(b) });
-+    auto op = dlg.ShowAsync();
-+    while (op.Status() == wf::AsyncStatus::Started) pump();
-+    auto label = op.GetResults().Label();
-+    for (int i = 0; i < (int)buttons.size(); i++)
-+        if (label == buttons[i]) return i;
-+    return 0;
++// Setup screens, drawn with Direct2D. Released before the engine takes the window.
++struct Ui {
++    winrt::com_ptr<ID3D11Device> dev;
++    winrt::com_ptr<ID3D11DeviceContext> ctx;
++    winrt::com_ptr<IDXGISwapChain1> swap;
++    winrt::com_ptr<ID2D1DeviceContext> dc;
++    winrt::com_ptr<ID2D1SolidColorBrush> brush;
++    winrt::com_ptr<IDWriteTextFormat> big, normal;
++
++    Ui() {
++        using winrt::check_hresult;
++        check_hresult(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
++            nullptr, 0, D3D11_SDK_VERSION, dev.put(), nullptr, ctx.put()));
++        auto dxgi = dev.as<IDXGIDevice>();
++        winrt::com_ptr<IDXGIAdapter> adapter;
++        check_hresult(dxgi->GetAdapter(adapter.put()));
++        winrt::com_ptr<IDXGIFactory2> factory;
++        check_hresult(adapter->GetParent(__uuidof(IDXGIFactory2), factory.put_void()));
++        DXGI_SWAP_CHAIN_DESC1 desc{};
++        desc.Width = 1920; desc.Height = 1080;
++        desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
++        desc.SampleDesc.Count = 1;
++        desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
++        desc.BufferCount = 2;
++        desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
++        auto window = core::CoreWindow::GetForCurrentThread();
++        check_hresult(factory->CreateSwapChainForCoreWindow(dev.get(),
++            static_cast<::IUnknown*>(winrt::get_abi(window.as<wf::IUnknown>())), &desc, nullptr, swap.put()));
++        winrt::com_ptr<ID2D1Factory1> d2d;
++        check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1),
++            nullptr, d2d.put_void()));
++        winrt::com_ptr<ID2D1Device> device;
++        check_hresult(d2d->CreateDevice(dxgi.get(), device.put()));
++        check_hresult(device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, dc.put()));
++        check_hresult(dc->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1), brush.put()));
++        winrt::com_ptr<IDWriteFactory> dw;
++        check_hresult(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
++            reinterpret_cast<::IUnknown**>(dw.put())));
++        auto font = [&](float size, winrt::com_ptr<IDWriteTextFormat>& f) {
++            check_hresult(dw->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
++                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"en-us", f.put()));
++        };
++        font(56, big); font(34, normal);
++    }
++    ~Ui() { dc = nullptr; swap = nullptr; ctx->ClearState(); ctx->Flush(); }
++
++    void box(float x, float y, float w, float h, UINT32 color) {
++        brush->SetColor(D2D1::ColorF(color));
++        dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), 12, 12), brush.get());
++    }
++    void text(const std::wstring& t, winrt::com_ptr<IDWriteTextFormat>& f, float x, float y, float w, float h, UINT32 color) {
++        brush->SetColor(D2D1::ColorF(color));
++        dc->DrawText(t.c_str(), (UINT32)t.size(), f.get(), D2D1::RectF(x, y, x + w, y + h), brush.get());
++    }
++    void draw(const std::wstring& title, const std::vector<std::wstring>& items, int sel, const std::wstring* field, float bar = -1) {
++        winrt::com_ptr<IDXGISurface> surface;
++        winrt::check_hresult(swap->GetBuffer(0, __uuidof(IDXGISurface), surface.put_void()));
++        auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
++            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
++        winrt::com_ptr<ID2D1Bitmap1> target;
++        winrt::check_hresult(dc->CreateBitmapFromDxgiSurface(surface.get(), &props, target.put()));
++        dc->SetTarget(target.get());
++        dc->BeginDraw();
++        dc->Clear(D2D1::ColorF(0x0B1020));
++        box(0, 0, 1920, 12, 0xF28C28);
++        text(L"SURREAL X", big, 200, 60, 1500, 80, 0xF28C28);
++        text(title, normal, 200, 160, 1520, 150, 0xFFFFFF);
++        if (field) {
++            box(197, 317, 1526, 96, 0xF28C28);
++            box(200, 320, 1520, 90, 0x1B2440);
++            text(*field + L"_", big, 224, 326, 1480, 80, 0xFFFFFF);
++        }
++        if (bar >= 0) {
++            box(200, 480, 1520, 40, 0x1B2440);
++            box(200, 480, 24 + 1496 * std::min(bar, 1.0f), 40, 0xF28C28);
++        }
++        int first = std::max(0, std::min(sel - 4, (int)items.size() - 8));
++        for (int i = first; i < (int)items.size() && i < first + 8; i++) {
++            float y = 320.0f + (i - first) * 80;
++            box(200, y, 1520, 68, i == sel ? 0xF28C28 : 0x1B2440);
++            text(items[i], normal, 232, y + 10, 1460, 56, i == sel ? 0x0B1020 : 0xC8D0E8);
++        }
++        if (!items.empty())
++            text(L"D-pad: move     A: select", normal, 200, 990, 1500, 50, 0x7C88A8);
++        dc->EndDraw();
++        dc->SetTarget(nullptr);
++        swap->Present(1, 0);
++    }
++};
++std::unique_ptr<Ui> g_ui;
++bool g_inGame = false;
++
++void draw(const std::wstring& title, const std::vector<std::wstring>& items = {}, int sel = 0,
++          const std::wstring* field = nullptr, float bar = -1) {
++    if (g_inGame) return;
++    if (!g_ui) g_ui = std::make_unique<Ui>();
++    g_ui->draw(title, items, sel, field, bar);
 +}
 +
-+// Runs network work off the UI thread so the shell does not kill the app.
++// Returns the index of the item chosen with A (or Enter).
++int ask(const std::wstring& title, const std::vector<std::wstring>& items, int sel = 0) {
++    using Key = winrt::Windows::System::VirtualKey;
++    int count = (int)items.size();
++    bool armed = false, done = false;
++    auto window = core::CoreWindow::GetForCurrentThread();
++    auto a = window.KeyDown(winrt::auto_revoke, [&](auto&&, auto&& e) {
++        Key k = e.VirtualKey();
++        if (k == Key::GamepadDPadUp || k == Key::GamepadLeftThumbstickUp || k == Key::Up) sel = (sel + count - 1) % count;
++        if (k == Key::GamepadDPadDown || k == Key::GamepadLeftThumbstickDown || k == Key::Down) sel = (sel + 1) % count;
++        if (k == Key::GamepadA || k == Key::Enter) armed = true;
++        e.Handled(true);
++    });
++    auto b = window.KeyUp(winrt::auto_revoke, [&](auto&&, auto&& e) {
++        Key k = e.VirtualKey();
++        if (armed && (k == Key::GamepadA || k == Key::Enter)) done = true;
++    });
++    while (!done) { draw(title, items, sel); pump(); }
++    return sel;
++}
++
++// Runs network work off the UI thread, showing progress and speed.
 +void background(std::function<void()> work) {
 +    std::atomic<bool> finished{ false };
 +    std::string error;
++    g_bytes = 0; g_total = 0; g_expected = 0;
++    ULONGLONG then = GetTickCount64();
++    uint64_t before = 0;
++    double speed = 0;
 +    std::thread t([&] {
 +        try { work(); }
 +        catch (const std::exception& e) { error = e.what(); }
 +        finished = true;
 +    });
-+    while (!finished) pump();
++    while (!finished) {
++        std::wstring status = L"Reading the server...";
++        float bar = -1;
++        if (g_total) {
++            uint64_t now = GetTickCount64(), got = g_bytes, all = g_expected;
++            if (now - then >= 2000) {
++                speed = (got >= before ? got - before : 0) / 1048.576 / (now - then);
++                before = got; then = now;
++            }
++            bar = all ? (float)((double)got / all) : 0;
++            uint64_t left = all > got && speed > 0.001 ? (uint64_t)((all - got) / 1048576.0 / speed / 60) + 1 : 0;
++            wchar_t line[240];
++            swprintf(line, 240, L"Copying file %llu of %llu\n%.0f of %.0f MB at %.2f MB/s, about %llu min left",
++                (unsigned long long)g_done, (unsigned long long)g_total, got / 1048576.0, all / 1048576.0,
++                speed, (unsigned long long)left);
++            status = line;
++        }
++        draw(status, {}, 0, nullptr, bar);
++        pump();
++    }
 +    t.join();
 +    if (!error.empty()) throw std::runtime_error(error);
 +}
@@ -406,20 +566,26 @@ index 0000000..3646805
 +void mirrorAll(const std::string (&v)[4], const std::string& remote, const fs::path& game, const fs::path& progress) {
 +    Jobs jobs;
 +    { Ftp ftp; login(ftp, v); ftp.collect(remote, game, jobs); }
++    std::sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) { return a.size > b.size; });
++    uint64_t bytes = 0;
++    for (auto& j : jobs) bytes += j.size;
++    g_expected = bytes; g_bytes = 0;
 +    std::atomic<size_t> next{ 0 }, completed{ 0 };
++    g_done = 0; g_total = jobs.size();
 +    std::atomic<bool> stop{ false };
 +    std::mutex lock;
 +    std::string error;
 +    std::vector<std::thread> workers;
-+    for (int w = 0; w < 4; w++)
++    for (int w = 0; w < 8; w++)
 +        workers.emplace_back([&] {
 +            bool connected = false;
 +            try {
 +                Ftp ftp; login(ftp, v);
 +                connected = true;
 +                for (size_t i; !stop && (i = next++) < jobs.size();) {
-+                    ftp.get(jobs[i].first, jobs[i].second);
++                    ftp.get(jobs[i].remote, jobs[i].target);
 +                    size_t n = ++completed;
++                    g_done = n;
 +                    std::lock_guard<std::mutex> g(lock);
 +                    std::ofstream(progress) << n << " of " << jobs.size() << " files copied\n";
 +                }
@@ -433,6 +599,8 @@ index 0000000..3646805
 +        });
 +    for (auto& t : workers) t.join();
 +    if (completed != jobs.size()) throw std::runtime_error(error);
++    fs::create_directories(game / L"Save");
++    fs::create_directories(game / L"Cache");
 +}
 +
 +std::vector<std::string> ftpDirs(const std::string (&v)[4], const std::string& dir) {
@@ -471,25 +639,19 @@ index 0000000..3646805
 +        auto items = list(dir);
 +        std::sort(items.begin(), items.end());
 +        bool isGame = std::any_of(items.begin(), items.end(), [](const std::string& n) { return _stricmp(n.c_str(), "System") == 0; });
-+        items.insert(items.begin(), "..");
-+        size_t i = items.size() > 1 ? 1 : 0;
-+        while (true) {
-+            int b = ask(L"Folder: " + wide(dir) + L"\n\n> " + wide(items[i]), { L"Open", L"Next", L"Use this folder" });
-+            if (b == 1) { i = (i + 1) % items.size(); continue; }
-+            if (b == 2) {
-+                if (isGame) return dir;
-+                ask(L"No System folder here. Open your Unreal Gold folder.", { L"OK" });
-+                continue;
-+            }
-+            if (items[i] == "..") {
-+                if (dir != top) {
-+                    dir.erase(dir.find_last_of('/'));
-+                    if (dir.size() < top.size()) dir = top;
-+                }
-+            }
-+            else dir += (dir.back() == '/' ? "" : "/") + items[i];
-+            break;
++        std::vector<std::wstring> rows;
++        if (isGame) rows.push_back(L"\u2714  Use this folder");
++        if (dir != top) rows.push_back(L"..  (up one level)");
++        size_t fixed = rows.size();
++        for (auto& n : items) rows.push_back(wide(n));
++        if (rows.empty()) throw std::runtime_error("This folder is empty.");
++        int b = ask(L"Open your Unreal Gold folder (the one containing System)\n" + wide(dir), rows);
++        if (isGame && b == 0) return dir;
++        if (b < (int)fixed) {
++            dir.erase(dir.find_last_of('/'));
++            if (dir.size() < top.size()) dir = top;
 +        }
++        else dir += (dir.back() == '/' ? "" : "/") + items[b - fixed];
 +    }
 +}
 +// Finds FTP servers on the local /24, ports 21 and 2121.
@@ -535,10 +697,8 @@ index 0000000..3646805
 +
 +// Text entry through the system on-screen keyboard, the same way SDL2 does it:
 +// InputPane::TryShow plus CoreWindow::CharacterReceived.
-+std::wstring typeText(const std::wstring& prompt) {
++std::wstring typeText(const std::wstring& prompt, bool secret = false) {
 +    namespace vm = winrt::Windows::UI::ViewManagement;
-+    ask(prompt, { L"Open keyboard" });
-+
 +    std::wstring text;
 +    bool shown = false, done = false;
 +    auto window = core::CoreWindow::GetForCurrentThread();
@@ -554,7 +714,11 @@ index 0000000..3646805
 +    pane.TryShow();
 +    ULONGLONG start = GetTickCount64();
 +    // A USB keyboard never shows the pane, so it gets longer and finishes with Enter.
-+    while (!done && (shown || !text.empty() || GetTickCount64() - start < 30000)) pump();
++    while (!done && (shown || !text.empty() || GetTickCount64() - start < 30000)) {
++        std::wstring view = secret ? std::wstring(text.size(), L'*') : text;
++        draw(prompt, {}, 0, &view);
++        pump();
++    }
 +    pane.TryHide();
 +    if (!done && text.empty()) throw std::runtime_error("No keyboard input was received.");
 +    return text;
@@ -562,7 +726,7 @@ index 0000000..3646805
 +
 +std::string typeChecked(const std::wstring& prompt, bool secret = false) {
 +    while (true) {
-+        std::wstring t = typeText(prompt);
++        std::wstring t = typeText(prompt, secret);
 +        std::wstring shownText = secret ? std::wstring(t.size(), L'*') : t;
 +        if (!t.empty() && ask(L"You entered: " + shownText, { L"OK", L"Retype" }) == 0) {
 +            auto u = fs::path(t).u8string();
@@ -582,10 +746,9 @@ index 0000000..3646805
 +    else {
 +        auto servers = findServers();
 +        if (servers.empty()) throw std::runtime_error("No FTP server found on port 21 or 2121.");
-+        size_t i = 0;
-+        while (ask(L"FTP server: " + wide(servers[i].first + ":" + std::to_string(servers[i].second)),
-+                   { L"Use this", L"Next" }) != 0)
-+            i = (i + 1) % servers.size();
++        std::vector<std::wstring> rows;
++        for (auto& sv : servers) rows.push_back(wide(sv.first + ":" + std::to_string(sv.second)));
++        int i = ask(L"Choose your FTP server", rows);
 +        host = servers[i].first;
 +        port = std::to_string(servers[i].second);
 +    }
@@ -596,37 +759,98 @@ index 0000000..3646805
 +    std::ofstream(file) << host << "\n" << port << "\n" << user << "\n" << pass << "\n";
 +}
 +
-+// Optionally starts straight in a map from Maps, including custom ones.
-+std::string play(const std::string& game) {
-+    std::vector<std::string> maps;
++// Mutators are announced by the .int files that mods install into System.
++std::vector<std::string> findMutators(const fs::path& system) {
++    std::vector<std::string> out;
 +    std::error_code ec;
-+    for (fs::directory_iterator it(fs::u8path(game) / L"Maps", ec), end; !ec && it != end; it.increment(ec))
-+        if (_wcsicmp(it->path().extension().c_str(), L".unr") == 0) {
-+            auto u = it->path().stem().u8string();
-+            maps.emplace_back(u.begin(), u.end());
++    for (fs::directory_iterator it(system, ec), end; !ec && it != end; it.increment(ec)) {
++        if (_wcsicmp(it->path().extension().c_str(), L".int") != 0) continue;
++        std::ifstream in(it->path());
++        for (std::string l; std::getline(in, l);) {
++            std::string low = l;
++            for (char& ch : low) ch = (char)tolower((unsigned char)ch);
++            size_t at = low.find("name=");
++            if (at == std::string::npos || low.find("metaclass=engine.mutator") == std::string::npos) continue;
++            std::string name = l.substr(at + 5, l.find_first_of(",)", at) - at - 5);
++            if (std::find(out.begin(), out.end(), name) == out.end()) out.push_back(name);
 +        }
-+    std::sort(maps.begin(), maps.end());
-+    SetEnvironmentVariableA("SURREAL_URL", nullptr);
-+    std::string options;
-+    // Server-style extras: one mutator class per line in System\mutators.txt.
-+    std::ifstream list(fs::u8path(game) / L"System" / L"mutators.txt");
-+    std::string mutators;
-+    for (std::string l; std::getline(list, l);) {
-+        if (!l.empty() && l.back() == '\r') l.pop_back();
-+        if (!l.empty()) mutators += (mutators.empty() ? "" : ",") + l;
 +    }
-+    if (!mutators.empty()) options += "?Mutator=" + mutators;
-+    if (maps.empty()) return game;
-+    if (ask(L"Start where?", { L"Campaign", L"Pick a map" }) == 0) {
-+        if (!options.empty()) SetEnvironmentVariableA("SURREAL_URL", ("Vortex2" + options).c_str());
-+        return game;
-+    }
-+    size_t i = 0;
-+    while (int b = ask(L"Map: " + wide(maps[i]), { L"Play", L"Next", L"Skip 10" }))
-+        i = (i + (b == 1 ? 1 : 10)) % maps.size();
-+    SetEnvironmentVariableA("SURREAL_URL", (maps[i] + options).c_str());
-+    return game;
++    std::sort(out.begin(), out.end());
++    return out;
 +}
++
++std::vector<std::string> readLines(const fs::path& file) {
++    std::vector<std::string> out;
++    std::ifstream in(file);
++    for (std::string l; std::getline(in, l);) {
++        if (!l.empty() && l.back() == '\r') l.pop_back();
++        if (!l.empty()) out.push_back(l);
++    }
++    return out;
++}
++
++// Toggles mutators on and off; the choice is kept in System\mutators.txt.
++void mutatorMenu(const fs::path& game) {
++    fs::path file = game / L"System" / L"mutators.txt";
++    auto on = readLines(file);
++    auto all = findMutators(game / L"System");
++    for (auto& m : on)
++        if (std::find(all.begin(), all.end(), m) == all.end()) all.push_back(m);
++    int sel = 0;
++    while (true) {
++        std::vector<std::wstring> rows{ L"\u2190  Done", L"+  Add by name (Package.Class)" };
++        for (auto& m : all)
++            rows.push_back((std::find(on.begin(), on.end(), m) != on.end() ? L"[ON]    " : L"[off]    ") + wide(m));
++        sel = ask(L"Mutators", rows, sel);
++        if (sel == 0) break;
++        std::string name = sel == 1 ? typeChecked(L"Mutator, as Package.Class") : all[sel - 2];
++        if (std::find(all.begin(), all.end(), name) == all.end()) all.push_back(name);
++        auto found = std::find(on.begin(), on.end(), name);
++        if (found == on.end()) on.push_back(name); else on.erase(found);
++        std::ofstream out(file, std::ios::trunc);
++        for (auto& m : on) out << m << "\n";
++    }
++}
++
++// Main menu. Returns 0 to start the game, 1 to fetch new files, 2 to change folder.
++int mainMenu(const std::string& game, bool ftp) {
++    fs::path root = fs::u8path(game);
++    int sel = 0;
++    while (true) {
++        auto on = readLines(root / L"System" / L"mutators.txt");
++        std::vector<std::wstring> rows{ L"Play campaign", L"Pick a map",
++            L"Mutators  (" + std::to_wstring(on.size()) + L" on)", L"Change game folder" };
++        if (ftp) rows.push_back(L"Get new files from server (mods, maps)");
++        sel = ask(L"Main menu", rows, sel);
++        if (sel == 2) { mutatorMenu(root); continue; }
++        if (sel == 3) return 2;
++        if (sel == 4) return 1;
++
++        std::string url = "Vortex2";
++        if (sel == 1) {
++            std::vector<std::string> maps;
++            std::error_code ec;
++            for (fs::directory_iterator it(root / L"Maps", ec), end; !ec && it != end; it.increment(ec))
++                if (_wcsicmp(it->path().extension().c_str(), L".unr") == 0) {
++                    auto u = it->path().stem().u8string();
++                    maps.emplace_back(u.begin(), u.end());
++                }
++            std::sort(maps.begin(), maps.end());
++            std::vector<std::wstring> list{ L"\u2190  Back" };
++            for (auto& m : maps) list.push_back(wide(m));
++            int i = ask(L"Pick a map", list);
++            if (i == 0) continue;
++            url = maps[i - 1];
++        }
++        std::string mutators;
++        for (auto& m : on) mutators += (mutators.empty() ? "" : ",") + m;
++        if (!mutators.empty()) url += "?Mutator=" + mutators;
++        bool plain = sel == 0 && mutators.empty();
++        SetEnvironmentVariableA("SURREAL_URL", plain ? nullptr : url.c_str());
++        return 0;
++    }
++}
++
 +}
 +
 +// Called from the pause menu: returns one typed console command, or "".
@@ -640,15 +864,16 @@ index 0000000..3646805
 +
 +// Asks where the game is, and returns the local folder the engine should open.
 +std::string FtpSyncGame(const std::wstring& localState) {
++    // Frees the window for the engine when this function ends.
++    struct Release { ~Release() { g_ui.reset(); g_inGame = true; } } release;
 +    fs::path root(localState), saved = root / L"source.txt";
 +    std::string kind, folder;
 +    { std::ifstream in(saved); std::getline(in, kind); std::getline(in, folder); }
 +
 +    while (true) {
 +        try {
-+            if (folder.empty() || ask(L"Game: " + wide(kind + "  " + folder), { L"Play", L"Change" }) == 1) {
++            if (folder.empty()) {
 +                kind = ask(L"Where is Unreal Gold?", { L"USB drive", L"FTP server" }) ? "ftp" : "usb";
-+                folder.clear();
 +            }
 +            bool picked = folder.empty();
 +            std::string v[4];
@@ -666,25 +891,31 @@ index 0000000..3646805
 +                    : browse("E:/", "E:/", localDirs);
 +                std::ofstream(saved) << kind << "\n" << folder << "\n";
 +            }
-+            if (kind != "ftp") return play(folder);
++            if (kind != "ftp") {
++                if (mainMenu(folder, false) == 0) return folder;
++                folder.clear();
++                continue;
++            }
 +
 +            // One cache per server folder, so switching does not mix installs.
 +            fs::path game = root / (L"ftp-" + std::to_wstring(std::hash<std::string>{}(v[0] + folder)));
 +            // Picking the folder again copies any files added since, such as mods.
 +            if (picked) fs::remove(game / L"ftp-complete");
 +            if (!fs::exists(game / L"ftp-complete")) {
-+                ask(L"The game will now be copied. The screen stays blank until it finishes.", { L"Start" });
 +                background([&] {
 +                    fs::create_directories(game);
 +                    mirrorAll(v, folder == "/" ? "/." : folder, game, root / L"copy-progress.txt");
 +                    std::ofstream(game / L"ftp-complete") << "ok";
 +                });
 +            }
-+            return play(game.string());
++            int action = mainMenu(game.string(), true);
++            if (action == 0) return game.string();
++            if (action == 1) fs::remove(game / L"ftp-complete");
++            else folder.clear();
 +        }
 +        catch (const std::exception& e) {
-+            ask(wide(e.what()), { L"Try again" });
-+            folder.clear();
++            // Try again resumes the same folder; finished files are kept.
++            if (ask(wide(e.what()), { L"Try again", L"Change folder" }) == 1) folder.clear();
 +        }
 +    }
 +}
