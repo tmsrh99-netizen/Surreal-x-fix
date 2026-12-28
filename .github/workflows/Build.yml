@@ -1,0 +1,44 @@
+name: Build Surreal X (FTP)
+on: workflow_dispatch
+jobs:
+  msix:
+    runs-on: windows-2022
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - name: Apply FTP patch
+        run: git apply surreal-x-ftp.patch
+      - name: Pack engine resources
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build\Release | Out-Null
+          Push-Location src\SurrealEngine\Resources
+          7z a -tzip ..\..\..\build\Release\SurrealEngine.pk3 * | Out-Null
+          Pop-Location
+      - name: Compile
+        shell: bash
+        run: |
+          VS="/c/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/MSVC"
+          VER=$(ls "$VS" | sort -V | tail -1)
+          sed -i "s|^VC_VER=.*|VC_VER=\"$VER\"|; s|^VC=.*|VC=\"$VS/$VER\"|" uwp/build-engine-uwp.sh
+          bash uwp/build-engine-uwp.sh
+          test -f uwp/out/SurrealUWP.exe
+      - name: Package
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File uwp\make-layout.ps1
+          powershell -ExecutionPolicy Bypass -File uwp\make-msix.ps1
+      - name: Add the runtime package the app depends on
+        shell: pwsh
+        run: |
+          $dep = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft SDKs" -Recurse -Filter Microsoft.VCLibs.x64.14.00.appx |
+            Where-Object FullName -match 'Retail' | Select-Object -First 1
+          if (-not $dep) { throw "VCLibs package not found on the runner" }
+          Copy-Item $dep.FullName uwp\msix\
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SurrealX-FTP
+          path: |
+            uwp/msix/SurrealX.msix
+            uwp/msix/SurrealUWPDev.cer
+            uwp/msix/Microsoft.VCLibs.x64.14.00.appx
