@@ -1,5 +1,5 @@
 diff --git a/src/SurrealEngine/CMakeLists.txt b/src/SurrealEngine/CMakeLists.txt
-index 2108c3d..e5a5415 100644
+index 2108c3d..4b32e44 100644
 --- a/src/SurrealEngine/CMakeLists.txt
 +++ b/src/SurrealEngine/CMakeLists.txt
 @@ -125,6 +125,7 @@ set(SURREALCOMMON_SOURCES
@@ -10,8 +10,17 @@ index 2108c3d..e5a5415 100644
  	SurrealEngine/Render/VisibleDecal.h
  	SurrealEngine/Render/VisibleFrame.cpp
  	SurrealEngine/Render/VisibleFrame.h
+@@ -795,6 +796,8 @@ set(SURREALCOMMON_SOURCES
+ 	SurrealEngine/Light/LightActorTree.h
+ 	SurrealEngine/Light/LightEffect.cpp
+ 	SurrealEngine/Light/LightEffect.h
++	SurrealEngine/Light/LightBaker.cpp
++	SurrealEngine/Light/LightBaker.h
+ 	SurrealEngine/Light/LightmapBuilder.cpp
+ 	SurrealEngine/Light/LightmapBuilder.h
+ 	SurrealEngine/Light/Shadowmap.cpp
 diff --git a/src/SurrealEngine/SurrealEngine/Engine.cpp b/src/SurrealEngine/SurrealEngine/Engine.cpp
-index 17a4a6d..bdf61b9 100644
+index 17a4a6d..bad0c37 100644
 --- a/src/SurrealEngine/SurrealEngine/Engine.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Engine.cpp
 @@ -73,6 +73,297 @@ extern "C" void SurrealStageLog(const char* msg);
@@ -323,15 +332,26 @@ index 17a4a6d..bdf61b9 100644
  	consoleCrosshairStyle = atoi(packages->GetIniValue("user", "SurrealConsole", "CrosshairStyle", "0").c_str());
  	if (consoleCrosshairStyle < 0 || consoleCrosshairStyle > 5)
  		consoleCrosshairStyle = 0;
-@@ -231,6 +522,7 @@ void Engine::Run()
+@@ -231,6 +522,8 @@ void Engine::Run()
  	if (RenderDevice* device = window->GetRenderDevice())
  	{
  		device->PostProcess = consolePostProcess;
 +		device->ModelShadows = IniBool("SurrealConsole", "ModelShadows", true);
++		LightSystem::BakedLight = IniBool("SurrealConsole", "SoftLighting", true);
  
  		// Withdrawn, with nothing on the settings page to reach them: live level lighting never
  		// matched the baked look, and the screen-space gather lit 0.3 percent of a frame because a
-@@ -913,8 +1205,15 @@ void Engine::UnloadMap()
+@@ -899,6 +1192,9 @@ void Engine::LoadEntryMap()
+ 
+ void Engine::UnloadMap()
+ {
++	if (Level)
++		Level->Light.Release();
++
+ 	if (LevelPackage && LevelPackage != EntryLevelPackage)
+ 		packages->UnloadPackage(LevelPackage);
+ 
+@@ -913,8 +1209,15 @@ void Engine::UnloadMap()
  	// GC::Collect();
  }
  
@@ -348,7 +368,7 @@ index 17a4a6d..bdf61b9 100644
  	ClientTravelInfo.URL.Clear();
  
  	if (Level)
-@@ -1020,6 +1319,9 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
+@@ -1020,6 +1323,9 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
  {
  	ClientTravelInfo.URL.Clear();
  	pendingInventoryTravel.clear(); // Loading a save is not a map switch - nothing to carry over
@@ -358,7 +378,7 @@ index 17a4a6d..bdf61b9 100644
  
  	if (Level)
  		CallEvent(console, EventName::NotifyLevelChange);
-@@ -1834,6 +2136,15 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1834,6 +2140,15 @@ void Engine::UpdateInput(float timeElapsed)
  
  	ConsoleGamepadState pad = consoleGamepad.Poll(timeElapsed);
  
@@ -374,17 +394,18 @@ index 17a4a6d..bdf61b9 100644
  	if (padInputDelay > 0.0f)
  		padInputDelay = std::max(0.0f, padInputDelay - timeElapsed);
  
-@@ -2578,7 +2889,8 @@ namespace
+@@ -2578,7 +2893,9 @@ namespace
  		MusicVolume = 15,
  		SoundVolume = 16,
  		Back = 18,
 -		PostProcessing = 19
 +		PostProcessing = 19,
-+		ModelShadows = 20
++		ModelShadows = 20,
++		SoftLighting = 21
  	};
  
  	// Fixed number of writable slots; the load page lists only the ones that exist.
-@@ -2635,8 +2947,33 @@ void Engine::BuildConsoleOverlayPage()
+@@ -2635,8 +2952,33 @@ void Engine::BuildConsoleOverlayPage()
  		addItem("Save game", 2);
  		addItem("Load game", 3);
  		addItem("Settings", 4);
@@ -418,15 +439,33 @@ index 17a4a6d..bdf61b9 100644
  	else if (consoleOverlayPage == ConsoleOverlayPage::Difficulty)
  	{
  		// Unreal Gold's four difficulties; the number is what GameInfo.Difficulty uses.
-@@ -2660,6 +2997,7 @@ void Engine::BuildConsoleOverlayPage()
+@@ -2660,6 +3002,8 @@ void Engine::BuildConsoleOverlayPage()
  		addItem("Auto weapon switch: " + OnOff(consoleAutoSwitch), 8);
  		addItem("Crosshair: " + OnOff(consoleCrosshair), 9);
  		// Sharpening, the filmic curve and the vignette in the present pass, as one switch.
 +		addItem("Shadows: " + OnOff(!window || !window->GetRenderDevice() || window->GetRenderDevice()->ModelShadows), 20);
++		addItem("Soft lighting: " + OnOff(LightSystem::BakedLight), 21);
  		addItem("Post processing: " + OnOff(consolePostProcess), 19);
  		// The Lighting and Shadows rows are gone: baked lightmaps and the shadow atlas run as they
  		// are, with nothing on this page to switch them off.
-@@ -2762,7 +3100,13 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2708,6 +3052,16 @@ void Engine::BuildConsoleOverlayPage()
+ 	}
+ }
+ 
++void Engine::ApplySoftLighting(bool enabled)
++{
++	LightSystem::BakedLight = enabled;
++	packages->SetIniValue("user", "SurrealConsole", "SoftLighting", enabled ? "True" : "False");
++	if (enabled && Level)
++		Level->Light.StartBaking();
++	else if (Level)
++		Level->Light.StopBaking();
++}
++
+ void Engine::OpenConsoleOverlay()
+ {
+ 	if (consoleOverlayVisible)
+@@ -2762,7 +3116,13 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			consoleOverlayIndex = 0;
  			BuildConsoleOverlayPage();
  		}
@@ -441,7 +480,7 @@ index 17a4a6d..bdf61b9 100644
  		{
  			consoleOverlayPage = ConsoleOverlayPage::Root;
  			consoleOverlayIndex = 0;
-@@ -2836,6 +3180,11 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2836,6 +3196,15 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			ApplyCrosshair(step > 0.0f);
  			BuildConsoleOverlayPage();
  			break;
@@ -450,10 +489,14 @@ index 17a4a6d..bdf61b9 100644
 +			packages->SetIniValue("user", "SurrealConsole", "ModelShadows", window->GetRenderDevice()->ModelShadows ? "True" : "False");
 +			BuildConsoleOverlayPage();
 +			break;
++		case ConsoleOverlaySetting::SoftLighting:
++			ApplySoftLighting(step > 0.0f);
++			BuildConsoleOverlayPage();
++			break;
  		case ConsoleOverlaySetting::PostProcessing:
  			ApplyPostProcessing(step > 0.0f);
  			BuildConsoleOverlayPage();
-@@ -2876,6 +3225,11 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2876,6 +3245,15 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			ApplyCrosshair(!consoleCrosshair);
  			BuildConsoleOverlayPage();
  			break;
@@ -462,10 +505,14 @@ index 17a4a6d..bdf61b9 100644
 +			packages->SetIniValue("user", "SurrealConsole", "ModelShadows", window->GetRenderDevice()->ModelShadows ? "True" : "False");
 +			BuildConsoleOverlayPage();
 +			break;
++		case ConsoleOverlaySetting::SoftLighting:
++			ApplySoftLighting(!LightSystem::BakedLight);
++			BuildConsoleOverlayPage();
++			break;
  		case ConsoleOverlaySetting::PostProcessing:
  			ApplyPostProcessing(!consolePostProcess);
  			BuildConsoleOverlayPage();
-@@ -2910,6 +3264,68 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2910,6 +3288,68 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		return;
  	}
  
@@ -534,7 +581,7 @@ index 17a4a6d..bdf61b9 100644
  	if (consoleOverlayPage == ConsoleOverlayPage::Confirm)
  	{
  		const int kind = consoleConfirmKind;
-@@ -3119,6 +3535,7 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
+@@ -3119,6 +3559,7 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
  	else if (consoleOverlayPage == ConsoleOverlayPage::Save) title += " - SAVE GAME";
  	else if (consoleOverlayPage == ConsoleOverlayPage::Load) title += " - LOAD GAME";
  	else if (consoleOverlayPage == ConsoleOverlayPage::Confirm) title += " - PLEASE CONFIRM";
@@ -542,7 +589,7 @@ index 17a4a6d..bdf61b9 100644
  	text(title, vec4(0.0f, 0.0f, 0.0f, 1.0f), 82.0f, y + 2.0f, titleSize);
  	text(title, vec4(1.0f), 80.0f, y, titleSize);
  	y += 44.0f;
-@@ -3158,6 +3575,8 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
+@@ -3158,6 +3599,8 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
  		hint = "A select   B back   Start resume";
  	else if (consoleOverlayPage == ConsoleOverlayPage::Confirm)
  		hint = "A select   B cancel   Start resume";
@@ -552,10 +599,18 @@ index 17a4a6d..bdf61b9 100644
  	if (last - first < count)
  		hint += "   " + std::to_string(first + 1) + "-" + std::to_string(last) + " of " + std::to_string(count);
 diff --git a/src/SurrealEngine/SurrealEngine/Engine.h b/src/SurrealEngine/SurrealEngine/Engine.h
-index 5e5ecab..ed9342a 100644
+index 5e5ecab..5a93194 100644
 --- a/src/SurrealEngine/SurrealEngine/Engine.h
 +++ b/src/SurrealEngine/SurrealEngine/Engine.h
-@@ -277,7 +277,7 @@ public:
+@@ -157,6 +157,7 @@ public:
+ 	void ApplyAutoSwitch(bool enabled);
+ 	void ApplyCrosshair(bool enabled);
+ 	void ApplyPostProcessing(bool enabled);
++	void ApplySoftLighting(bool enabled);
+ 
+ 	// Live lighting shadows: bake one depth cube per level light (at level load and whenever a
+ 	// light moves). Cheap to call every frame; it only does work when something changed.
+@@ -277,7 +278,7 @@ public:
  	// console therefore draws its own overlay into the game frame and keeps its state here.
  	bool consoleOverlayVisible = false;
  	// Two pages, so the top level list stays short enough to read from a couch.
@@ -564,11 +619,1134 @@ index 5e5ecab..ed9342a 100644
  	ConsoleOverlayPage consoleOverlayPage = ConsoleOverlayPage::Root;
  	int consoleOverlayIndex = 0;
  	// First visible row. The list is taller than the canvas once HUD scale shrinks it.
+diff --git a/src/SurrealEngine/SurrealEngine/Light/LightBaker.cpp b/src/SurrealEngine/SurrealEngine/Light/LightBaker.cpp
+new file mode 100644
+index 0000000..b057836
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/Light/LightBaker.cpp
+@@ -0,0 +1,653 @@
++#include "Precomp.h"
++#include "LightBaker.h"
++#include <algorithm>
++#include <cmath>
++#include <numeric>
++
++namespace
++{
++	enum { LightSampleCount = 16, FirstSamples = 4, BounceRays = 64 };
++	const float EdgeMargin = 0.75f;
++	const float RayOffset = 1.0f;			// lifts ray starts off the surface
++	const float OpenDistance = 96.0f;		// corners darken when something is nearer than this
++	const float BounceStrength = 0.7f;
++	const float BounceReach = 6000.0f;
++
++	// Averages each valid texel with its valid neighbours.
++	template<typename T>
++	void Soften(std::vector<T>& values, const std::vector<uint8_t>& valid, int width, int height)
++	{
++		std::vector<T> out = values;
++		for (int y = 0; y < height; y++)
++		{
++			for (int x = 0; x < width; x++)
++			{
++				if (!valid[y * width + x])
++					continue;
++				T sum = values[y * width + x] * 4.0f;
++				float total = 4.0f;
++				for (int yy = std::max(y - 1, 0); yy <= std::min(y + 1, height - 1); yy++)
++				{
++					for (int xx = std::max(x - 1, 0); xx <= std::min(x + 1, width - 1); xx++)
++					{
++						if ((xx == x && yy == y) || !valid[yy * width + xx])
++							continue;
++						const float weight = xx == x || yy == y ? 2.0f : 1.0f;
++						sum += values[yy * width + xx] * weight;
++						total += weight;
++					}
++				}
++				out[y * width + x] = sum * (1.0f / total);
++			}
++		}
++		values.swap(out);
++	}
++
++	// Lightmaps are rectangles, polygons are not. Texels outside the polygon sit inside walls and
++	// would bleed darkness along every edge, so they copy the nearest texels that are inside.
++	template<typename T>
++	void Spread(std::vector<T>& values, std::vector<uint8_t> valid, int width, int height)
++	{
++		std::vector<uint8_t> next = valid;
++		for (int pass = 0; pass < 4; pass++)
++		{
++			for (int y = 0; y < height; y++)
++			{
++				for (int x = 0; x < width; x++)
++				{
++					if (valid[y * width + x])
++						continue;
++					T sum = T(0.0f);
++					float total = 0.0f;
++					for (int yy = std::max(y - 1, 0); yy <= std::min(y + 1, height - 1); yy++)
++					{
++						for (int xx = std::max(x - 1, 0); xx <= std::min(x + 1, width - 1); xx++)
++						{
++							if (valid[yy * width + xx])
++							{
++								sum += values[yy * width + xx];
++								total += 1.0f;
++							}
++						}
++					}
++					if (total > 0.0f)
++					{
++						values[y * width + x] = sum * (1.0f / total);
++						next[y * width + x] = 1;
++					}
++				}
++			}
++			valid = next;
++		}
++	}
++}
++
++void LightBakeResult::Upsample(int x, int y, vec3& bounce, float& openness) const
++{
++	const float fx = std::clamp((x + 0.5f) / Scale - 0.5f, 0.0f, (float)(CoarseWidth - 1));
++	const float fy = std::clamp((y + 0.5f) / Scale - 0.5f, 0.0f, (float)(CoarseHeight - 1));
++	const int x0 = (int)fx, y0 = (int)fy;
++	const int x1 = std::min(x0 + 1, CoarseWidth - 1), y1 = std::min(y0 + 1, CoarseHeight - 1);
++	const float ax = fx - x0, ay = fy - y0;
++	const float w[4] = { (1.0f - ax) * (1.0f - ay), ax * (1.0f - ay), (1.0f - ax) * ay, ax * ay };
++	const int i[4] = { y0 * CoarseWidth + x0, y0 * CoarseWidth + x1, y1 * CoarseWidth + x0, y1 * CoarseWidth + x1 };
++	bounce = Bounce[i[0]] * w[0] + Bounce[i[1]] * w[1] + Bounce[i[2]] * w[2] + Bounce[i[3]] * w[3];
++	openness = Openness[i[0]] * w[0] + Openness[i[1]] * w[1] + Openness[i[2]] * w[2] + Openness[i[3]] * w[3];
++}
++
++LightBaker::Grid::Grid(const LightBakeScene::Map& map, int scale)
++{
++	Origin = map.Origin;
++	U = map.U;
++	V = map.V;
++	UScale = map.UScale / scale;
++	VScale = map.VScale / scale;
++	// Both grids cover the same rectangle, so the first texel's centre moves towards its corner.
++	PanU = map.PanU - 0.5f * map.UScale + 0.5f * UScale;
++	PanV = map.PanV - 0.5f * map.VScale + 0.5f * VScale;
++
++	vec3 perU = U, perV = V;
++	const float det = dot(U, cross(V, map.Normal));
++	if (std::abs(det) > 1e-9f)
++	{
++		perU = cross(V, map.Normal) * (1.0f / det);
++		perV = cross(map.Normal, U) * (1.0f / det);
++	}
++	StepX = perU * UScale;
++	StepY = perV * VScale;
++	Base = Origin + perU * PanU + perV * PanV;
++}
++
++vec2 LightBaker::Grid::Texel(const vec3& p) const
++{
++	const vec3 d = p - Origin;
++	return vec2((dot(U, d) - PanU) / UScale, (dot(V, d) - PanV) / VScale);
++}
++
++int LightBaker::ChooseScale(const LightBakeScene::Map& map, float texelSize)
++{
++	const Grid grid(map, 1);
++	const float size = std::max(length(grid.StepX), length(grid.StepY));
++	const int texels = map.Width * map.Height;
++	const int limit = map.Animated ? 4096 : 16384;
++	int scale = 1;
++	while (scale < 8 && size / scale > texelSize * 1.4f && texels * scale * scale * 4 <= limit &&
++		std::max(map.Width, map.Height) * scale * 2 <= 512)
++		scale *= 2;
++	return scale;
++}
++
++LightBaker::LightBaker(std::unique_ptr<LightBakeScene> scene, int numThreads) : Scene(std::move(scene))
++{
++	Prepare();
++	for (int i = 0; i < numThreads; i++)
++		Threads.emplace_back([this]() { Work(); });
++}
++
++LightBaker::~LightBaker()
++{
++	Stop = true;
++	for (std::thread& thread : Threads)
++		thread.join();
++}
++
++const LightBakeResult* LightBaker::Result(int map) const
++{
++	if (map < 0 || map >= (int)Results.size() || !Ready[map].load(std::memory_order_acquire))
++		return nullptr;
++	return Results[map].get();
++}
++
++std::string LightBaker::Report() const
++{
++	const int64_t checked = Checked;
++	return std::to_string(Done.load()) + " lightmaps, " + std::to_string(FineTexels.load()) + " texels of about " +
++		std::to_string((int)TexelSize) + " units, " + std::to_string(Rays.load() / 1000) + "k rays, " +
++		(checked ? std::to_string(Agreed.load() * 100 / checked) : std::string("-")) + "% agree with the map, " +
++		std::to_string(Traced.load()) + " shadows traced, " + std::to_string(Smoothed.load()) + " smoothed";
++}
++
++void LightBaker::Prepare()
++{
++	LightBakeScene& scene = *Scene;
++
++	// Same winding everywhere, so the inside test needs no case for it.
++	MapNodes.resize(scene.Maps.size());
++	for (int i = 0; i < (int)scene.Nodes.size(); i++)
++	{
++		LightBakeScene::Node& node = scene.Nodes[i];
++		if (node.NumVertices < 3)
++		{
++			node.Blocks = false;
++			continue;
++		}
++		vec3* v = &scene.Vertices[node.FirstVertex];
++		vec3 area(0.0f);
++		for (int j = 2; j < node.NumVertices; j++)
++			area += cross(v[j - 1] - v[0], v[j] - v[0]);
++		if (dot(area, node.Normal) < 0.0f)
++			std::reverse(v, v + node.NumVertices);
++		if (node.Map >= 0 && node.Map < (int)scene.Maps.size())
++			MapNodes[node.Map].push_back(i);
++	}
++
++	// A lamp is a small ball rather than a point, which is what makes shadow edges soft.
++	for (const LightBakeScene::Light& light : scene.Lights)
++	{
++		const float size = std::clamp(light.Radius * 0.02f, 4.0f, 16.0f);
++		std::vector<vec3> samples;
++		for (int i = 0; i < LightSampleCount; i++)
++		{
++			const int k = (i * 5) % LightSampleCount;
++			const float z = 1.0f - (2.0f * k + 1.0f) / LightSampleCount;
++			const float r = std::sqrt(1.0f - z * z);
++			const float a = k * 2.39996323f;
++			vec3 sample = light.Location + vec3(std::cos(a) * r, std::sin(a) * r, z) * size;
++			// Lamps sit close to ceilings and walls: keep the ball in the room.
++			float t = 1.0f;
++			if (ClosestHit(light.Location, sample, t) >= 0)
++				sample = light.Location + (sample - light.Location) * (t * 0.7f);
++			samples.push_back(sample);
++		}
++		LightSamples.push_back(std::move(samples));
++	}
++
++	for (int i = 0; i < (int)scene.Maps.size(); i++)
++	{
++		const LightBakeScene::Map& map = scene.Maps[i];
++		if (map.Used && map.Width > 0 && map.Height > 0 && !MapNodes[i].empty())
++			Order.push_back(i);
++	}
++
++	// Big levels get larger texels instead of using more memory.
++	for (;;)
++	{
++		int64_t total = 0;
++		for (int i : Order)
++		{
++			const int64_t scale = ChooseScale(scene.Maps[i], TexelSize);
++			total += scene.Maps[i].Width * scene.Maps[i].Height * scale * scale;
++		}
++		if (total <= 6'000'000 || TexelSize >= 32.0f)
++			break;
++		TexelSize *= 1.5f;
++	}
++
++	std::vector<float> distance(scene.Maps.size());
++	for (int i : Order)
++		distance[i] = length(scene.Maps[i].Center - scene.Start);
++	std::sort(Order.begin(), Order.end(), [&](int a, int b) { return distance[a] < distance[b]; });
++
++	Results.resize(scene.Maps.size());
++	Ready.reset(new std::atomic<bool>[scene.Maps.size() + 1]);
++	for (size_t i = 0; i <= scene.Maps.size(); i++)
++		Ready[i] = false;
++}
++
++void LightBaker::Work()
++{
++	while (!Stop)
++	{
++		const int i = Next++;
++		if (i >= (int)Order.size())
++			break;
++		std::unique_ptr<LightBakeResult> result = Bake(Order[i]);
++		if (Stop)
++			break;
++		Results[Order[i]] = std::move(result);
++		Ready[Order[i]].store(true, std::memory_order_release);
++		Done++;
++	}
++}
++
++bool LightBaker::Inside(const LightBakeScene::Node& node, const vec3& p, float margin) const
++{
++	const vec3* v = &Scene->Vertices[node.FirstVertex];
++	const int count = node.NumVertices;
++	for (int i = 0; i < count; i++)
++	{
++		const vec3& a = v[i];
++		const vec3 edge = v[i + 1 < count ? i + 1 : 0] - a;
++		const float side = dot(cross(edge, p - a), node.Normal);
++		const float limit = margin * margin * dot(edge, edge);
++		if (margin >= 0.0f ? side < 0.0f || side * side < limit : side < 0.0f && side * side > limit)
++			return false;
++	}
++	return true;
++}
++
++int LightBaker::Trace(int index, vec3 from, vec3 to, float t0, float t1, bool any, float& t) const
++{
++	while (index >= 0)
++	{
++		const LightBakeScene::Node& node = Scene->Nodes[index];
++		const vec3 dir = to - from;
++		const float a = dot(node.Normal, from) - node.Dist;
++		const float slope = dot(node.Normal, dir);
++		const float d0 = a + slope * t0;
++		const float d1 = a + slope * t1;
++		const float slack = 0.05f;
++		if (d0 > slack && d1 > slack)
++		{
++			index = node.Front;
++			continue;
++		}
++		if (d0 < -slack && d1 < -slack)
++		{
++			index = node.Back;
++			continue;
++		}
++
++		// Runs within the plane: nothing on the plane can be hit from this angle.
++		if (std::abs(slope) < 1e-6f)
++		{
++			const int hit = Trace(node.Front, from, to, t0, t1, any, t);
++			if (hit >= 0 && any)
++				return hit;
++			float other = 1.0f;
++			const int hit2 = Trace(node.Back, from, to, t0, t1, any, other);
++			if (hit2 >= 0 && (hit < 0 || other < t))
++			{
++				t = other;
++				return hit2;
++			}
++			return hit;
++		}
++
++		const float cut = -a / slope;
++		const float pad = slack / std::abs(slope);
++		const bool frontFirst = slope < 0.0f;
++		const int first = frontFirst ? node.Front : node.Back;
++		const int second = frontFirst ? node.Back : node.Front;
++
++		if (first >= 0 && cut + pad >= t0)
++		{
++			const int hit = Trace(first, from, to, t0, std::min(t1, cut + pad), any, t);
++			if (hit >= 0)
++				return hit;
++		}
++		if (cut >= t0 && cut <= t1)
++		{
++			const vec3 p = from + dir * cut;
++			for (int same = index; same >= 0; same = Scene->Nodes[same].Coplanar)
++			{
++				if (Scene->Nodes[same].Blocks && Inside(Scene->Nodes[same], p, -0.1f))
++				{
++					t = cut;
++					return same;
++				}
++			}
++		}
++		if (cut - pad > t1)
++			return -1;
++		index = second;
++		t0 = std::max(t0, cut - pad);
++	}
++	return -1;
++}
++
++bool LightBaker::AnyHit(const vec3& from, const vec3& to) const
++{
++	float t = 1.0f;
++	return !Scene->Nodes.empty() && Trace(0, from, to, 0.0f, 1.0f, true, t) >= 0;
++}
++
++int LightBaker::ClosestHit(const vec3& from, const vec3& to, float& t) const
++{
++	return Scene->Nodes.empty() ? -1 : Trace(0, from, to, 0.0f, 1.0f, false, t);
++}
++
++// Which texel centres lie on one of the surface's polygons. A texel right on the edge looks along
++// the neighbouring wall instead of into the room, so it does not count.
++std::vector<uint8_t> LightBaker::Coverage(int index, const Grid& grid, int width, int height) const
++{
++	std::vector<uint8_t> valid((size_t)width * height);
++	for (int nodeIndex : MapNodes[index])
++	{
++		const LightBakeScene::Node& node = Scene->Nodes[nodeIndex];
++		vec2 lo(1e9f, 1e9f), hi(-1e9f, -1e9f);
++		for (int i = 0; i < node.NumVertices; i++)
++		{
++			const vec2 p = grid.Texel(Scene->Vertices[node.FirstVertex + i]);
++			lo.x = std::min(lo.x, p.x);
++			lo.y = std::min(lo.y, p.y);
++			hi.x = std::max(hi.x, p.x);
++			hi.y = std::max(hi.y, p.y);
++		}
++		const int x0 = (int)std::floor(std::clamp(lo.x, 0.0f, (float)width)), x1 = (int)std::ceil(std::clamp(hi.x, -1.0f, width - 1.0f));
++		const int y0 = (int)std::floor(std::clamp(lo.y, 0.0f, (float)height)), y1 = (int)std::ceil(std::clamp(hi.y, -1.0f, height - 1.0f));
++		for (int y = y0; y <= y1; y++)
++		{
++			for (int x = x0; x <= x1; x++)
++			{
++				if (!valid[y * width + x] && Inside(node, grid.Point((float)x, (float)y), EdgeMargin))
++					valid[y * width + x] = 1;
++			}
++		}
++	}
++	return valid;
++}
++
++std::unique_ptr<LightBakeResult> LightBaker::Bake(int index)
++{
++	const LightBakeScene::Map& map = Scene->Maps[index];
++	auto result = std::make_unique<LightBakeResult>();
++	result->Scale = ChooseScale(map, TexelSize);
++	result->Width = map.Width * result->Scale;
++	result->Height = map.Height * result->Scale;
++	result->CoarseWidth = map.Width;
++	result->CoarseHeight = map.Height;
++
++	const std::vector<uint8_t> coarseValid = Coverage(index, Grid(map, 1), map.Width, map.Height);
++	const std::vector<uint8_t> valid = result->Scale == 1 ? coarseValid : Coverage(index, Grid(map, result->Scale), result->Width, result->Height);
++
++	result->Visibility.resize(map.Lights.size());
++	for (int i = 0; i < (int)map.Lights.size() && !Stop; i++)
++		BakeLight(map, i, *result, valid, coarseValid);
++	if (!Stop)
++		BakeBounce(index, *result, coarseValid);
++	FineTexels += (int64_t)result->Width * result->Height;
++	return result;
++}
++
++void LightBaker::BakeLight(const LightBakeScene::Map& map, int lightIndex, LightBakeResult& result, const std::vector<uint8_t>& valid, const std::vector<uint8_t>& coarseValid)
++{
++	const int cw = map.Width, ch = map.Height;
++	const int width = result.Width, height = result.Height, scale = result.Scale;
++	const LightBakeScene::Light& light = Scene->Lights[map.Lights[lightIndex]];
++	const std::vector<vec3>& samples = LightSamples[map.Lights[lightIndex]];
++
++	const int pitch = (cw + 7) / 8;
++	const int64_t offset = map.BitOffsets[lightIndex];
++	if (offset < 0 || offset + (int64_t)pitch * ch > (int64_t)Scene->Bits.size())
++		return;
++	const uint8_t* bits = Scene->Bits.data() + offset;
++	auto lit = [&](int x, int y) { return (bits[y * pitch + (x >> 3)] >> (x & 7)) & 1; };
++
++	// What the map's own bits say around each original texel.
++	enum { Dark = 1, Lit = 2, Mixed = 3 };
++	std::vector<uint8_t> around((size_t)cw * ch);
++	bool anyLit = false, anyValid = false;
++	for (int y = 0; y < ch; y++)
++	{
++		for (int x = 0; x < cw; x++)
++		{
++			anyLit |= lit(x, y) != 0;
++			int seen = 0;
++			for (int yy = std::max(y - 1, 0); yy <= std::min(y + 1, ch - 1); yy++)
++				for (int xx = std::max(x - 1, 0); xx <= std::min(x + 1, cw - 1); xx++)
++					if (coarseValid[yy * cw + xx])
++						seen |= lit(xx, yy) ? Lit : Dark;
++			around[y * cw + x] = seen ? seen : Mixed;
++			anyValid |= seen != 0;
++		}
++	}
++	if (!anyLit)
++		return;
++
++	const Grid coarse(map, 1), fine(map, scale);
++	const vec3 lift = map.Normal * RayOffset;
++	int64_t rays = 0;
++
++	// The editor's rays did not always stop at the same things (fences, sheets, movers that have
++	// since moved). Where ours disagree with it on plainly lit or dark spots, keep its version.
++	int checked = 0, agreed = 0;
++	if (anyValid)
++	{
++		const int step = std::max(1, (int)std::sqrt(cw * ch / 64.0f));
++		for (int y = 0; y < ch; y += step)
++		{
++			for (int x = 0; x < cw; x += step)
++			{
++				const int seen = around[y * cw + x];
++				if (!coarseValid[y * cw + x] || seen == Mixed)
++					continue;
++				const vec3 p = coarse.Point((float)x, (float)y);
++				const vec3 d = light.Location - p;
++				if (dot(d, d) >= light.Radius * light.Radius)
++					continue;
++				const bool visible = dot(d, map.Normal) > 0.0f && !AnyHit(p + lift, light.Location);
++				rays++;
++				checked++;
++				agreed += visible == (seen == Lit);
++			}
++		}
++	}
++	Checked += checked;
++	Agreed += agreed;
++	const bool trace = checked < 4 || agreed * 4 >= checked * 3;
++	(trace ? Traced : Smoothed)++;
++
++	std::vector<float> values((size_t)width * height);
++	for (int y = 0; y < height; y++)
++	{
++		if (Stop)
++			return;
++		for (int x = 0; x < width; x++)
++		{
++			const int i = y * width + x;
++			if (!valid[i])
++				continue;
++			const int seen = around[(y / scale) * cw + x / scale];
++			if (seen != Mixed)
++			{
++				values[i] = seen == Lit ? 1.0f : 0.0f;
++				continue;
++			}
++
++			if (!trace)
++			{
++				// A smooth curve through the original on/off texels.
++				const float fx = (x + 0.5f) / scale - 0.5f, fy = (y + 0.5f) / scale - 0.5f;
++				const int ix = (int)std::floor(fx + 0.5f), iy = (int)std::floor(fy + 0.5f);
++				float sum = 0.0f, total = 0.0f;
++				for (int yy = std::max(iy - 1, 0); yy <= std::min(iy + 1, ch - 1); yy++)
++				{
++					for (int xx = std::max(ix - 1, 0); xx <= std::min(ix + 1, cw - 1); xx++)
++					{
++						const float dx = std::abs(fx - xx), dy = std::abs(fy - yy);
++						const float wx = dx < 0.5f ? 0.75f - dx * dx : 0.5f * (1.5f - std::min(dx, 1.5f)) * (1.5f - std::min(dx, 1.5f));
++						const float wy = dy < 0.5f ? 0.75f - dy * dy : 0.5f * (1.5f - std::min(dy, 1.5f)) * (1.5f - std::min(dy, 1.5f));
++						const float weight = wx * wy * (coarseValid[yy * cw + xx] || !anyValid ? 1.0f : 0.02f);
++						sum += lit(xx, yy) * weight;
++						total += weight;
++					}
++				}
++				const float v = std::clamp((total > 0.0f ? sum / total : 0.0f) * 1.6f - 0.3f, 0.0f, 1.0f);
++				values[i] = v * v * (3.0f - 2.0f * v);
++				continue;
++			}
++
++			const vec3 p = fine.Point((float)x, (float)y);
++			const vec3 d = light.Location - p;
++			if (dot(d, d) >= light.Radius * light.Radius)
++				continue;
++			if (dot(d, map.Normal) <= 0.0f)
++				continue;
++			int count = 0, visible = 0;
++			for (; count < FirstSamples; count++)
++				visible += !AnyHit(p + lift, samples[count]);
++			if (visible != 0 && visible != count)
++			{
++				for (; count < LightSampleCount; count++)
++					visible += !AnyHit(p + lift, samples[count]);
++			}
++			rays += count;
++			values[i] = visible / (float)count;
++		}
++	}
++	Rays += rays;
++
++	Soften(values, valid, width, height);
++	Spread(values, valid, width, height);
++
++	std::vector<uint8_t>& out = result.Visibility[lightIndex];
++	out.resize(values.size());
++	for (size_t i = 0; i < values.size(); i++)
++		out[i] = (uint8_t)(std::clamp(values[i], 0.0f, 1.0f) * 255.0f + 0.5f);
++}
++
++void LightBaker::BakeBounce(int index, LightBakeResult& result, const std::vector<uint8_t>& coarseValid)
++{
++	const LightBakeScene::Map& map = Scene->Maps[index];
++	const int width = map.Width, height = map.Height;
++	const Grid grid(map, 1);
++
++	result.Bounce.assign((size_t)width * height, vec3(0.0f));
++	result.Openness.assign((size_t)width * height, 1.0f);
++
++	// Polygons smaller than a texel have no centre on them: use the polygon's own middle.
++	const bool tiny = std::find(coarseValid.begin(), coarseValid.end(), 1) == coarseValid.end();
++	std::vector<uint8_t> valid = coarseValid;
++	vec3 middle = map.Center;
++	if (tiny)
++	{
++		const LightBakeScene::Node& node = Scene->Nodes[MapNodes[index].front()];
++		middle = vec3(0.0f);
++		for (int i = 0; i < node.NumVertices; i++)
++			middle += Scene->Vertices[node.FirstVertex + i] * (1.0f / node.NumVertices);
++		std::fill(valid.begin(), valid.end(), 1);
++	}
++
++	const vec3 n = map.Normal;
++	const vec3 side = normalize(cross(n, std::abs(n.z) < 0.7f ? vec3(0.0f, 0.0f, 1.0f) : vec3(1.0f, 0.0f, 0.0f)));
++	const vec3 up = cross(n, side);
++	const vec3 lift = n * RayOffset;
++
++	int64_t rays = 0;
++	for (int y = 0; y < height; y++)
++	{
++		if (Stop)
++			return;
++		for (int x = 0; x < width; x++)
++		{
++			const int i = y * width + x;
++			if (!valid[i])
++				continue;
++			if (tiny && i > 0)
++			{
++				result.Bounce[i] = result.Bounce[0];
++				result.Openness[i] = result.Openness[0];
++				continue;
++			}
++
++			const vec3 p = (tiny ? middle : grid.Point((float)x, (float)y)) + lift;
++			const float turn = ((x * 0.754877f + y * 0.569840f) - std::floor(x * 0.754877f + y * 0.569840f)) * 6.2831853f;
++			vec3 light(0.0f);
++			float open = 0.0f;
++			int used = 0;
++			for (int k = 0; k < BounceRays; k++)
++			{
++				const float r2 = (k + 0.5f) / BounceRays;
++				const float r = std::sqrt(r2), a = k * 2.39996323f + turn;
++				const vec3 dir = side * (std::cos(a) * r) + up * (std::sin(a) * r) + n * std::sqrt(1.0f - r2);
++				float t = 1.0f;
++				const int hit = ClosestHit(p, p + dir * BounceReach, t);
++				rays++;
++				if (hit < 0)
++				{
++					used++;
++					open += 1.0f;
++					continue;
++				}
++				const LightBakeScene::Node& node = Scene->Nodes[hit];
++				if (dot(node.Normal, dir) > 0.0f)
++					continue;	// started inside something
++				used++;
++				open += std::min(t * BounceReach / OpenDistance, 1.0f);
++				if (node.Material < 0)
++					continue;
++				const LightBakeScene::Material& material = Scene->Materials[node.Material];
++				light += material.Glow;
++				if (node.Map >= 0 && !Scene->Maps[node.Map].Direct.empty())
++				{
++					const LightBakeScene::Map& other = Scene->Maps[node.Map];
++					const vec2 at = Grid(other, 1).Texel(p + dir * (t * BounceReach));
++					const int tx = std::clamp((int)std::floor(at.x + 0.5f), 0, other.Width - 1);
++					const int ty = std::clamp((int)std::floor(at.y + 0.5f), 0, other.Height - 1);
++					light += other.Direct[ty * other.Width + tx] * material.Albedo;
++				}
++			}
++			if (used * 4 >= BounceRays)
++			{
++				// Bright rooms level off, so the light keeps its direction and the mood stays.
++				light = light * (BounceStrength / used);
++				result.Bounce[i] = light * (1.0f / (1.0f + 2.0f * std::max(light.x, std::max(light.y, light.z))));
++				result.Openness[i] = 0.4f + 0.6f * open / used;
++			}
++			else
++			{
++				valid[i] = 0;	// buried: takes its neighbours' value below
++			}
++		}
++	}
++	Rays += rays;
++
++	if (!tiny)
++	{
++		Soften(result.Bounce, valid, width, height);
++		Soften(result.Openness, valid, width, height);
++		Spread(result.Bounce, valid, width, height);
++		Spread(result.Openness, valid, width, height);
++	}
++}
+diff --git a/src/SurrealEngine/SurrealEngine/Light/LightBaker.h b/src/SurrealEngine/SurrealEngine/Light/LightBaker.h
+new file mode 100644
+index 0000000..30eae61
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/Light/LightBaker.h
+@@ -0,0 +1,126 @@
++#pragma once
++
++#include "Math/vec.h"
++#include <atomic>
++#include <cstdint>
++#include <memory>
++#include <string>
++#include <thread>
++#include <vector>
++
++// Everything the baker needs, copied out of the level so the worker threads never touch game objects.
++struct LightBakeScene
++{
++	struct Node
++	{
++		vec3 Normal;
++		float Dist = 0.0f;
++		int Front = -1, Back = -1, Coplanar = -1;
++		int FirstVertex = 0, NumVertices = 0;
++		int Map = -1;				// lightmap of the polygon's surface
++		int Material = -1;
++		bool Blocks = false;		// stops light
++	};
++	struct Material
++	{
++		vec3 Albedo = vec3(0.0f);
++		vec3 Glow = vec3(0.0f);		// light given off by unlit surfaces
++	};
++	struct Map
++	{
++		bool Used = false;
++		vec3 Origin, U, V, Normal;	// texture axes, as the renderer uses them
++		float PanU = 0.0f, PanV = 0.0f, UScale = 1.0f, VScale = 1.0f;
++		int Width = 0, Height = 0;
++		bool Animated = false;		// has lights that change every frame, so it stays smaller
++		vec3 Center;
++		std::vector<int> Lights;
++		std::vector<int> BitOffsets;	// where each light's shadow bits start
++		std::vector<vec3> Direct;	// today's lightmap without ambient, for bounced light
++	};
++	struct Light
++	{
++		vec3 Location;
++		float Radius = 0.0f;
++	};
++
++	std::vector<Node> Nodes;
++	std::vector<vec3> Vertices;
++	std::vector<Material> Materials;
++	std::vector<Map> Maps;
++	std::vector<Light> Lights;
++	std::vector<uint8_t> Bits;
++	vec3 Start = vec3(0.0f);		// where the player is: baked from there outwards
++};
++
++struct LightBakeResult
++{
++	int Scale = 1;
++	int Width = 0, Height = 0;		// fine size
++	// Per light, how much of it each fine texel sees. Empty means none of it reaches the surface.
++	std::vector<std::vector<uint8_t>> Visibility;
++	// One value per original texel.
++	int CoarseWidth = 0, CoarseHeight = 0;
++	std::vector<vec3> Bounce;
++	std::vector<float> Openness;
++
++	void Upsample(int x, int y, vec3& bounce, float& openness) const;
++};
++
++// Recalculates a level's lightmaps with ray traced soft shadows and one bounce of light.
++//
++// UE1 maps store one lit/unlit bit per light and texel, and a texel is usually 32 units wide. Where
++// those bits agree with their neighbours they are kept, so rooms stay lit the way they were built;
++// only the edges between light and shadow are traced again, at a finer resolution.
++class LightBaker
++{
++public:
++	LightBaker(std::unique_ptr<LightBakeScene> scene, int numThreads);
++	~LightBaker();
++
++	// Null until that lightmap is finished.
++	const LightBakeResult* Result(int map) const;
++	bool Finished() const { return Done == (int)Order.size(); }
++	std::string Report() const;
++
++	// Maps a texel index of a grid 'scale' times finer to the surface's texture space, and back to the world.
++	struct Grid
++	{
++		Grid(const LightBakeScene::Map& map, int scale);
++		vec3 Point(float x, float y) const { return Base + StepX * x + StepY * y; }
++		vec2 Texel(const vec3& p) const;
++		vec3 Base, StepX, StepY;
++		vec3 Origin, U, V;
++		float PanU, PanV, UScale, VScale;
++	};
++	static int ChooseScale(const LightBakeScene::Map& map, float texelSize);
++
++	bool AnyHit(const vec3& from, const vec3& to) const;
++	int ClosestHit(const vec3& from, const vec3& to, float& t) const;
++
++private:
++	void Prepare();
++	void Work();
++	std::unique_ptr<LightBakeResult> Bake(int index);
++	void BakeLight(const LightBakeScene::Map& map, int light, LightBakeResult& result, const std::vector<uint8_t>& valid, const std::vector<uint8_t>& coarseValid);
++	void BakeBounce(int index, LightBakeResult& result, const std::vector<uint8_t>& coarseValid);
++	std::vector<uint8_t> Coverage(int index, const Grid& grid, int width, int height) const;
++	int Trace(int node, vec3 from, vec3 to, float t0, float t1, bool any, float& t) const;
++	bool Inside(const LightBakeScene::Node& node, const vec3& p, float margin) const;
++
++	std::unique_ptr<LightBakeScene> Scene;
++	std::vector<std::vector<int>> MapNodes;
++	std::vector<std::vector<vec3>> LightSamples;
++	std::vector<int> Order;
++	float TexelSize = 8.0f;
++
++	std::vector<std::unique_ptr<LightBakeResult>> Results;
++	std::unique_ptr<std::atomic<bool>[]> Ready;
++	std::vector<std::thread> Threads;
++	std::atomic<int> Next{ 0 };
++	std::atomic<int> Done{ 0 };
++	std::atomic<bool> Stop{ false };
++
++	std::atomic<int64_t> Rays{ 0 }, FineTexels{ 0 }, Checked{ 0 }, Agreed{ 0 };
++	std::atomic<int> Traced{ 0 }, Smoothed{ 0 };
++};
+diff --git a/src/SurrealEngine/SurrealEngine/Light/LightEffect.cpp b/src/SurrealEngine/SurrealEngine/Light/LightEffect.cpp
+index 954de17..74ce5e6 100644
+--- a/src/SurrealEngine/SurrealEngine/Light/LightEffect.cpp
++++ b/src/SurrealEngine/SurrealEngine/Light/LightEffect.cpp
+@@ -16,9 +16,9 @@
+ LightEffect::EffectFunc LightEffect::Effects[LE_Unused + 1] =
+ {
+ 	&LightEffect::NoneEffect, // LE_None
+-	&LightEffect::SlowWaveEffect, // LE_TorchWaver - to do: needs implementation
+-	&LightEffect::SlowWaveEffect, // LE_FireWaver - to do: needs implementation
+-	&LightEffect::SlowWaveEffect, // LE_WateryShimmer - to do: needs implementation
++	&LightEffect::TorchEffect, // LE_TorchWaver
++	&LightEffect::TorchEffect, // LE_FireWaver
++	&LightEffect::ShimmerEffect, // LE_WateryShimmer
+ 	&LightEffect::SearchlightEffect, // LE_Searchlight
+ 	&LightEffect::SlowWaveEffect, // LE_SlowWave
+ 	&LightEffect::FastWaveEffect, // LE_FastWave
+@@ -231,6 +231,38 @@ void LightEffect::NoneEffect(LightEffectArgs* args)
+ 	}
+ }
+ 
++// Torches and fires waver as a whole. They used to borrow the slow wave, which sends rings
++// crawling over the walls around every torch.
++void LightEffect::TorchEffect(LightEffectArgs* args)
++{
++	NoneEffect(args);
++
++	const float phase = args->light->LightPhase() * 0.37f + args->LightLocation.x * 0.013f + args->LightLocation.y * 0.017f;
++	const float time = args->light->Level()->TimeSeconds();
++	const float waver = std::sin(time * 5.3f + phase) * 0.5f + std::sin(time * 9.1f + phase * 1.7f) * 0.3f + std::sin(time * 16.7f + phase * 2.3f) * 0.2f;
++	const float depth = args->light->LightEffect() == LE_FireWaver ? 0.16f : 0.09f;
++	const float brightness = 1.0f - depth + depth * waver;
++	for (int i = 0; i < args->size; i++)
++		args->result[i] *= brightness;
++}
++
++// Light thrown back by moving water: soft bright lines that drift and cross.
++void LightEffect::ShimmerEffect(LightEffectArgs* args)
++{
++	NoneEffect(args);
++
++	const float time = args->light->Level()->TimeSeconds();
++	for (int i = 0; i < args->size; i++)
++	{
++		if (args->result[i] <= 0.0f)
++			continue;
++		const vec3& p = args->locations[i];
++		const float a = Sin(p.x * 0.043f + p.z * 0.031f + time * 1.3f) + Sin(p.y * 0.047f - p.z * 0.029f - time * 1.1f) + Sin((p.x + p.y) * 0.027f + time * 0.9f);
++		const float line = 1.0f - std::min(std::abs(a), 1.0f);
++		args->result[i] *= 0.7f + 0.5f * line * line;
++	}
++}
++
+ void LightEffect::NonIncidenceEffect(LightEffectArgs* args)
+ {
+ 	const int size = args->size;
+diff --git a/src/SurrealEngine/SurrealEngine/Light/LightEffect.h b/src/SurrealEngine/SurrealEngine/Light/LightEffect.h
+index 35d7cd6..15f3ef1 100644
+--- a/src/SurrealEngine/SurrealEngine/Light/LightEffect.h
++++ b/src/SurrealEngine/SurrealEngine/Light/LightEffect.h
+@@ -46,6 +46,8 @@ private:
+ 	void SlowWaveEffect(LightEffectArgs* args);
+ 	void FastWaveEffect(LightEffectArgs* args);
+ 	void ShellEffect(LightEffectArgs* args);
++	void TorchEffect(LightEffectArgs* args);
++	void ShimmerEffect(LightEffectArgs* args);
+ 	void SpotlightEffect(LightEffectArgs* args);
+ 	void SearchlightEffect(LightEffectArgs* args);
+ 	void OmniBumpMapEffect(LightEffectArgs* args);
 diff --git a/src/SurrealEngine/SurrealEngine/Light/LightSystem.cpp b/src/SurrealEngine/SurrealEngine/Light/LightSystem.cpp
-index 9c87f07..9c6dcdb 100644
+index 9c87f07..84fe4f4 100644
 --- a/src/SurrealEngine/SurrealEngine/Light/LightSystem.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Light/LightSystem.cpp
-@@ -124,9 +124,14 @@ void LightSystem::UpdateLightList(UActor* actor)
+@@ -1,6 +1,14 @@
+ 
+ #include "Precomp.h"
+ #include "LightSystem.h"
++#include "LightBaker.h"
++#include <algorithm>
++#include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
++#include "Packages/Engine/Resources/UPalette.h"
++#include "Packages/Engine/Resources/Textures/UTexture.h"
++#include "Packages/Engine/UViewport.h"
++#include "Packages/Engine/Actors/Info/UZoneInfo.h"
++#include "Utils/Logger.h"
+ #include "Packages/Engine/Actors/UActor.h"
+ #include "Packages/Engine/Actors/Info/ULevelInfo.h"
+ #include "Packages/Engine/Resources/Level/ULevel.h"
+@@ -42,11 +50,185 @@ void LightSystem::OnMapLoaded()
+ 		if (light->VolumeRadius() != 0)
+ 			engine->Level->Light.FogBalls.push_back(light);
+ 	}
++
++	engine->Level->Light.StartBaking();
++}
++
++void LightSystem::Release()
++{
++	StopBaking();
++	lmtextures.clear();
++	fogtextures.clear();
++}
++
++void LightSystem::StopBaking()
++{
++	Baker.reset();
++}
++
++// The colour a surface throws back, from its texture.
++static vec3 AverageColor(UTexture* texture)
++{
++	const vec3 unknown(0.2f);
++	if (!texture)
++		return unknown;
++	texture = texture->GetAnimTexture();
++	UPalette* palette = texture->Palette();
++	if (texture->UsedFormat != TextureFormat::P8 || !palette || palette->Colors.size() < 256)
++		return unknown;
++
++	const UnrealMipmap* mip = nullptr;
++	for (const UnrealMipmap& m : texture->UsedMipmaps)
++	{
++		if (!m.Data.empty() && (!mip || m.Data.size() >= 64))
++			mip = &m;
++	}
++	if (!mip)
++		return unknown;
++
++	const size_t step = std::max<size_t>(mip->Data.size() / 256, 1);
++	vec3 sum(0.0f);
++	float count = 0.0f;
++	for (size_t i = 0; i < mip->Data.size(); i += step)
++	{
++		const uint32_t c = palette->Colors[mip->Data[i]];
++		sum += vec3((float)(c & 0xff), (float)((c >> 8) & 0xff), (float)((c >> 16) & 0xff));
++		count += 255.0f;
++	}
++	return sum * (1.0f / count);
++}
++
++void LightSystem::StartBaking()
++{
++	Baker.reset();
++	BakeReported = false;
++
++	UModel* model = engine->Level->Model;
++	if (!BakedLight || !model || model->Nodes.empty() || model->LightMap.empty())
++		return;
++
++	auto scene = std::make_unique<LightBakeScene>();
++	scene->Bits.assign(model->LightBits.begin(), model->LightBits.end());
++	if (engine->viewport && engine->viewport->Actor())
++		scene->Start = engine->viewport->Actor()->Location();
++
++	// Light passes through sheets, glass, fences and the sky.
++	const uint32_t open = PF_Invisible | PF_Translucent | PF_Modulated | PF_Masked | PF_NotSolid | PF_FakeBackdrop | PF_Portal;
++	std::map<UTexture*, vec3> colors;
++
++	scene->Materials.resize(model->Surfaces.size());
++	scene->Maps.resize(model->LightMap.size());
++	std::map<UActor*, int> lightIndex;
++
++	Array<uint32_t> surfaceFlags(model->Surfaces.size());
++	for (size_t i = 0; i < model->Surfaces.size(); i++)
++	{
++		BspSurface& surface = model->Surfaces[i];
++		uint32_t flags = surface.PolyFlags;
++		if (surface.Material)
++			flags |= surface.Material->PolyFlags();
++		surfaceFlags[i] = flags;
++
++		auto color = colors.find(surface.Material);
++		if (color == colors.end())
++			color = colors.insert({ surface.Material, AverageColor(surface.Material) }).first;
++		scene->Materials[i].Albedo = color->second;
++		if ((flags & PF_Unlit) && !(flags & PF_FakeBackdrop))
++			scene->Materials[i].Glow = color->second * 0.5f;
++
++		if (surface.LightMap < 0 || surface.LightMap >= (int)model->LightMap.size() || (flags & PF_Unlit))
++			continue;
++		const LightMapIndex& lmindex = model->LightMap[surface.LightMap];
++		LightBakeScene::Map& map = scene->Maps[surface.LightMap];
++		if (map.Used || lmindex.UClamp <= 0 || lmindex.VClamp <= 0 || lmindex.UScale <= 0.0f || lmindex.VScale <= 0.0f)
++			continue;
++
++		Coords coords;
++		coords.Origin = model->Points[surface.pBase];
++		coords.XAxis = model->Vectors[surface.vTextureU];
++		coords.YAxis = model->Vectors[surface.vTextureV];
++		coords.ZAxis = model->Vectors[surface.vNormal];
++
++		map.Used = true;
++		map.Origin = coords.Origin;
++		map.U = coords.XAxis;
++		map.V = coords.YAxis;
++		map.Normal = normalize(coords.ZAxis);
++		map.PanU = lmindex.PanX;
++		map.PanV = lmindex.PanY;
++		map.UScale = lmindex.UScale;
++		map.VScale = lmindex.VScale;
++		map.Width = lmindex.UClamp;
++		map.Height = lmindex.VClamp;
++		map.Center = surface.Center;
++
++		if (lmindex.LightActors >= 0)
++		{
++			const int bytes = (lmindex.UClamp + 7) / 8 * lmindex.VClamp;
++			UActor** list = &model->Lights[lmindex.LightActors];
++			for (int j = 0; list[j] != nullptr; j++)
++			{
++				auto it = lightIndex.find(list[j]);
++				if (it == lightIndex.end())
++				{
++					it = lightIndex.insert({ list[j], (int)scene->Lights.size() }).first;
++					scene->Lights.push_back({ list[j]->Location(), list[j]->WorldLightRadius() });
++				}
++				map.Lights.push_back(it->second);
++				map.BitOffsets.push_back(lmindex.DataOffset + j * bytes);
++				if (LightmapBuilder::IsAnimated(list[j]))
++					map.Animated = true;
++			}
++		}
++
++		// The lightmap as it is now is what bounces around the room. Without the lamps that scripts
++		// switch off, or rooms that are meant to go dark would keep a glow.
++		if (!map.Lights.empty())
++		{
++			Builder.Setup(model, coords, surface.LightMap);
++			Builder.Clear();
++			Builder.AddStaticLights(model, surface.LightMap, LightmapBuilder::LightSet::Fixed);
++			map.Direct.assign(Builder.Pixels(), Builder.Pixels() + map.Width * map.Height);
++		}
++	}
++
++	scene->Nodes.reserve(model->Nodes.size());
++	for (const BspNode& node : model->Nodes)
++	{
++		LightBakeScene::Node out;
++		out.Normal = vec3(node.PlaneX, node.PlaneY, node.PlaneZ);
++		out.Dist = node.PlaneW;
++		out.Front = node.Front;
++		out.Back = node.Back;
++		out.Coplanar = node.Plane;
++		out.FirstVertex = (int)scene->Vertices.size();
++		if (node.Surf >= 0 && node.NumVertices >= 3)
++		{
++			out.NumVertices = node.NumVertices;
++			for (int i = 0; i < node.NumVertices; i++)
++				scene->Vertices.push_back(model->Points[model->Vertices[node.VertPool + i].Vertex]);
++			out.Material = node.Surf;
++			const int lightmap = model->Surfaces[node.Surf].LightMap;
++			out.Map = lightmap >= 0 && lightmap < (int)scene->Maps.size() && scene->Maps[lightmap].Used ? lightmap : -1;
++			out.Blocks = (surfaceFlags[node.Surf] & open) == 0 && (node.NodeFlags & NF_NotVisBlocking) == 0;
++		}
++		scene->Nodes.push_back(out);
++	}
++
++	// Leaves the game and audio threads their own cores.
++	const int cores = (int)std::thread::hardware_concurrency();
++	Baker = std::make_unique<LightBaker>(std::move(scene), std::clamp(cores - 3, 1, 5));
+ }
+ 
+ void LightSystem::BeginFrame()
+ {
+ 	FrameCounter++;
++	BakeBudget = 128 * 1024;
++	if (Baker && !BakeReported && Baker->Finished())
++	{
++		BakeReported = true;
++		LogMessage("Light bake: " + Baker->Report());
++	}
+ 
+ 	LightTree.Lights.clear();
+ 	for (UActor* actor : engine->Level->Actors)
+@@ -58,14 +240,6 @@ void LightSystem::BeginFrame()
+ 		if (lightType == LT_None || actor->LightBrightness() == 0)
+ 			continue;
+ 
+-		bool needsUpdate = false;
+-
+-		if (lightType > LT_Steady && lightType != LT_BackdropLight)
+-		{
+-			// Always invalidate lights that pulse and blink
+-			needsUpdate = true;
+-		}
+-
+ 		// Flicker lights flickered randomly every frame in UE1 but this looks terrible at higher refresh rates.
+ 		// Use an upper cap on how often it will flicker that roughly matches what was probably intended.
+ 		if (lightType == LT_Flicker && actor->Light.NextFlickerTime < actor->Level()->TimeSeconds())
+@@ -75,44 +249,8 @@ void LightSystem::BeginFrame()
+ 			actor->Light.FlickerRandom = (RandInt(1) != 0);
+ 		}
+ 
+-		// Some light effects animate
+-		uint8_t lightEffect = actor->LightEffect();
+-		switch (lightEffect)
+-		{
+-		default:
+-		case LE_None:
+-		case LE_Warp:
+-		case LE_CloudCast:
+-		case LE_Unused:
+-		case LE_OmniBumpMap:
+-		case LE_Cylinder:
+-		case LE_NonIncidence:
+-		case LE_StaticSpot:
+-		case LE_Spotlight:
+-		case LE_Shell:
+-			// These don't animate
+-			break;
+-
+-		case LE_Searchlight:
+-			// This one only updates if it has a light period
+-			if (actor->LightPeriod() != 0)
+-				needsUpdate = true;
+-			break;
+-
+-		case LE_TorchWaver:
+-		case LE_FireWaver:
+-		case LE_WateryShimmer:
+-		case LE_SlowWave:
+-		case LE_FastWave:
+-		case LE_Shock:
+-		case LE_Disco:
+-		case LE_Interference:
+-		case LE_Rotor:
+-			needsUpdate = true;
+-			break;
+-		}
+-
+-		if (needsUpdate)
++		// Lights that pulse, blink or waver always need their lightmaps updated
++		if (LightmapBuilder::IsAnimated(actor))
+ 			actor->Light.LastUpdate = FrameCounter;
+ 
+ 		LightTree.Lights.push_back(actor);
+@@ -124,12 +262,20 @@ void LightSystem::UpdateLightList(UActor* actor)
  {
  	vec3 location = actor->Location();
  
@@ -580,15 +1758,239 @@ index 9c87f07..9c6dcdb 100644
 +		FrameCounter - actor->TouchingLights.Frame < maxAge)
  		return;
  
++	const bool first = actor->TouchingLights.NeedsUpdate;
++	auto previous = std::move(actor->TouchingLights.Seen);
 +	actor->TouchingLights.Frame = FrameCounter;
  	actor->TouchingLights.NeedsUpdate = false;
  	actor->TouchingLights.Location = location;
  	actor->TouchingLights.List.clear();
++	actor->TouchingLights.Seen.clear();
+ 
+ 	if (actor->bUnlit())
+ 		return;
+@@ -148,13 +294,26 @@ void LightSystem::UpdateLightList(UActor* actor)
+ 		{
+ 			float radius = light->WorldLightRadius();
+ 			vec3 L = light->Location() - location;
+-			if (dot(L, L) < radius * radius && (
+-				!engine->Level->Collision.TraceAnyHit(light->Location(), toplocation, actor, false, true, true) ||
+-				!engine->Level->Collision.TraceAnyHit(light->Location(), location, actor, false, true, true) ||
+-				!engine->Level->Collision.TraceAnyHit(light->Location(), bottomlocation, actor, false, true, true)))
++			if (dot(L, L) >= radius * radius)
++				continue;
++
++			// Partly hidden actors get part of the light, and it fades in and out as they move.
++			// A plain yes or no made characters flash brighter and darker at every corner.
++			int clear = 0;
++			for (const vec3& point : { toplocation, location, bottomlocation })
++				clear += !engine->Level->Collision.TraceAnyHit(light->Location(), point, actor, false, true, true);
++			const float target = clear == 3 ? 1.0f : clear == 2 ? 0.8f : clear == 1 ? 0.5f : 0.0f;
++
++			float amount = first ? target : 0.0f;
++			for (const auto& old : previous)
+ 			{
+-				actor->TouchingLights.List.push_back(light);
++				if (old.Light == light)
++					amount = old.Amount;
+ 			}
++			if (target > 0.0f || amount > 0.02f)
++				actor->TouchingLights.Seen.push_back({ light, amount, target });
++			if (target > 0.0f)
++				actor->TouchingLights.List.push_back(light);
+ 		}
+ 	}
+ }
+diff --git a/src/SurrealEngine/SurrealEngine/Light/LightSystem.h b/src/SurrealEngine/SurrealEngine/Light/LightSystem.h
+index f13e7ec..795b87e 100644
+--- a/src/SurrealEngine/SurrealEngine/Light/LightSystem.h
++++ b/src/SurrealEngine/SurrealEngine/Light/LightSystem.h
+@@ -17,6 +17,7 @@ class CollisionHitList;
+ class CollisionHit;
+ struct TextureInfo;
+ class UMover;
++class LightBaker;
+ 
+ struct LightmapTexture
+ {
+@@ -25,6 +26,9 @@ struct LightmapTexture
+ 	int LastStaticUpdate = -1;
+ 	int LastDynamicUpdate = -1;
+ 	Array<vec3> StaticLightColors;
++	// The part of the static light that never changes, kept when other lights on it flicker
++	int LastSteadyUpdate = -1;
++	Array<vec3> SteadyLightColors;
+ };
+ 
+ class VertexLight
+@@ -191,6 +195,13 @@ public:
+ 
+ 	void SetLevel(ULevel* level);
+ 
++	// Recalculates the level's lightmaps in the background, see LightBaker
++	static bool BakedLight;
++	void StartBaking();
++	void StopBaking();
++	// For levels being left: they are never destroyed, so their lightmaps would add up
++	void Release();
++
+ 	TextureInfo GetMoverLightmap(UMover* mover, const Poly& poly, UZoneInfo* zoneActor, UModel* model);
+ 	TextureInfo GetLevelLightmap(BspSurface& surface, UZoneInfo* zoneActor, UModel* model);
+ 
+@@ -211,7 +222,7 @@ public:
+ 	int CollectSurfaceLights(const vec3& center, float radius, SurfaceLightSample* lights, int maxLights, bool specialLit);
+ 
+ private:
+-	TextureInfo GetLightmap(UModel* model, int lightmapIndex, const Coords& coords, UZoneInfo* zoneActor, const vec3& worldLocation, float radius, UMover* mover, bool specialLit);
++	TextureInfo GetLightmap(UModel* model, int lightmapIndex, const Coords& coords, UZoneInfo* zoneActor, const vec3& worldLocation, float radius, UMover* mover, bool specialLit, bool levelSurface = false, bool twoSided = false);
+ 	TextureInfo GetFogmap(UModel* model, int lightmapIndex, const Coords& coords, UZoneInfo* zoneActor);
+ 	void CheckLight(UActor* light);
+ 	void UpdateFogmapTexture(uint32_t* texels, UModel* model, const Coords& mapCoords, int lightMap, UZoneInfo* zoneActor);
+@@ -219,6 +230,9 @@ private:
+ 	ULevel* Level = nullptr;
+ 
+ 	LightmapBuilder Builder;
++	std::unique_ptr<LightBaker> Baker;
++	bool BakeReported = false;
++	int BakeBudget = 0;		// new texels per frame, so finished lightmaps arrive without a hitch
+ 	std::map<uint64_t, std::unique_ptr<LightmapTexture>> lmtextures;
+ 	std::map<uint64_t, std::pair<int, std::unique_ptr<LightmapTexture>>> fogtextures;
+ 	Array<UActor*> FogBalls;
 diff --git a/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp b/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp
-index d5530d1..c93de1f 100644
+index d5530d1..bc705aa 100644
 --- a/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp
-@@ -376,10 +376,9 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
+@@ -1,6 +1,7 @@
+ 
+ #include "Precomp.h"
+ #include "LightSystem.h"
++#include "LightBaker.h"
+ #include "RenderDevice/RenderDevice.h"
+ #include "Engine.h"
+ #include "Render/RenderSubsystem.h"
+@@ -10,6 +11,8 @@
+ #include "Packages/Engine/Resources/Level/UPolys.h"
+ #include "Packages/Engine/Resources/Level/UModel.h"
+ 
++bool LightSystem::BakedLight = true;
++
+ TextureInfo LightSystem::GetMoverLightmap(UMover* mover, const Poly& poly, UZoneInfo* zoneActor, UModel* model)
+ {
+ 	Coords localCoords;
+@@ -81,10 +84,10 @@ TextureInfo LightSystem::GetLevelLightmap(BspSurface& surface, UZoneInfo* zoneAc
+ 	mapCoords.XAxis = model->Vectors[surface.vTextureU];
+ 	mapCoords.YAxis = model->Vectors[surface.vTextureV];
+ 	mapCoords.ZAxis = model->Vectors[surface.vNormal];
+-	return GetLightmap(model, surface.LightMap, mapCoords, zoneActor, surface.Center, surface.Radius, nullptr, surface.PolyFlags & PF_SpecialLit);
++	return GetLightmap(model, surface.LightMap, mapCoords, zoneActor, surface.Center, surface.Radius, nullptr, surface.PolyFlags & PF_SpecialLit, true, (surface.PolyFlags & PF_TwoSided) != 0);
+ }
+ 
+-TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coords& coords, UZoneInfo* zoneActor, const vec3& worldLocation, float radius, UMover* dynamicMover, bool specialLit)
++TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coords& coords, UZoneInfo* zoneActor, const vec3& worldLocation, float radius, UMover* dynamicMover, bool specialLit, bool levelSurface, bool twoSided)
+ {
+ 	if (lightmapIndex < 0)
+ 		return {};
+@@ -94,6 +97,22 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
+ 	uint32_t ambientID = (((uint32_t)zoneActor->AmbientHue()) << 16) | (((uint32_t)zoneActor->AmbientSaturation()) << 8) | (uint32_t)zoneActor->AmbientBrightness();
+ 	uint64_t cacheID = (((uint64_t)lmindex.LMCacheID) << 32) | (((uint64_t)ambientID) << 8) | 1;
+ 
++	// Use the recalculated version once it is finished.
++	const LightBakeResult* bake = nullptr;
++	if (BakedLight && levelSurface && Baker)
++	{
++		bake = Baker->Result(lightmapIndex);
++		if (bake && !lmtextures.count(cacheID ^ 2))
++		{
++			if (BakeBudget > 0)
++				BakeBudget -= bake->Width * bake->Height;
++			else
++				bake = nullptr;
++		}
++		if (bake)
++			cacheID ^= 2;
++	}
++
+ 	if (dynamicMover)
+ 	{
+ 		// Place mover ID in upper 12 bits (4096 movers). This leaves 20 bits (1 million) for the lightmaps.
+@@ -107,6 +126,8 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
+ 	// Collect lights for the lightmap and check if they changed
+ 
+ 	int lastStaticUpdate = -100;
++	int lastSteadyUpdate = -100;
++	bool anyAnimated = false;
+ 	int lastDynamicUpdate = -100;
+ 	TempDynLightList.clear();
+ 
+@@ -122,6 +143,10 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
+ 				UActor* light = lightlist[lightindex];
+ 				CheckLight(light);
+ 				lastStaticUpdate = std::max(lastStaticUpdate, light->Light.LastUpdate);
++				if (LightmapBuilder::IsAnimated(light))
++					anyAnimated = true;
++				else
++					lastSteadyUpdate = std::max(lastSteadyUpdate, light->Light.LastUpdate);
+ 
+ 				// Mark the light as visited so the second pass doesn't pick it up
+ 				light->Light.LightmapCheckCounter = checkCounter;
+@@ -166,7 +191,7 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
+ 	{
+ 		engine->render->Stats.LightmapsUpdated++;
+ 
+-		Builder.Setup(model, coords, lightmapIndex);
++		Builder.Setup(model, coords, lightmapIndex, bake);
+ 
+ 		if (!lmtexture || lmtexture->Mip.Width != Builder.Width() || lmtexture->Mip.Height != Builder.Height())
+ 		{
+@@ -183,8 +208,23 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
+ 		}
+ 		else if (lmtexture->LastStaticUpdate != lastStaticUpdate)
+ 		{
+-			Builder.SetAmbientLight(zoneActor);
+-			Builder.AddStaticLights(model, lightmapIndex);
++			// Lights that hold still are added up once. Only the flickering ones are redone every frame.
++			if (!anyAnimated || lmtexture->LastSteadyUpdate != lastSteadyUpdate || lmtexture->SteadyLightColors.size() != (size_t)Builder.Width() * Builder.Height())
++			{
++				Builder.SetAmbientLight(zoneActor);
++				Builder.AddStaticLights(model, lightmapIndex, LightmapBuilder::LightSet::Steady);
++				if (anyAnimated)
++				{
++					Builder.SaveStaticLight(lmtexture->SteadyLightColors);
++					lmtexture->LastSteadyUpdate = lastSteadyUpdate;
++				}
++			}
++			else
++			{
++				Builder.LoadStaticLight(lmtexture->SteadyLightColors);
++			}
++			if (anyAnimated)
++				Builder.AddStaticLights(model, lightmapIndex, LightmapBuilder::LightSet::Animated);
+ 			Builder.SaveStaticLight(lmtexture->StaticLightColors);
+ 		}
+ 		else if (lmtexture->StaticLightColors.size() == Builder.Width() * Builder.Height())
+@@ -192,7 +232,7 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
+ 			Builder.LoadStaticLight(lmtexture->StaticLightColors);
+ 		}
+ 
+-		Builder.AddDynamicLights(model, lightmapIndex, TempDynLightList);
++		Builder.AddDynamicLights(model, lightmapIndex, TempDynLightList, levelSurface && !twoSided);
+ 
+ 		UnrealMipmap& lmmip = lmtexture->Mip;
+ 		vec4* dest = (vec4*)lmmip.Data.data();
+@@ -222,6 +262,13 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
+ 	texinfo.Pan = { lmindex.PanX, lmindex.PanY };
+ 	texinfo.UScale = lmindex.UScale;
+ 	texinfo.VScale = lmindex.VScale;
++	if (bake)
++	{
++		// The same rectangle in smaller steps, see LightBaker::Grid.
++		texinfo.UScale = lmindex.UScale / bake->Scale;
++		texinfo.VScale = lmindex.VScale / bake->Scale;
++		texinfo.Pan = { lmindex.PanX - 0.5f * lmindex.UScale + 0.5f * texinfo.UScale, lmindex.PanY - 0.5f * lmindex.VScale + 0.5f * texinfo.VScale };
++	}
+ 	return texinfo;
+ }
+ 
+@@ -376,10 +423,9 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
  	out.AmbientColor = ambientGlow + hsbtorgb(zoneActor->AmbientHue(), zoneActor->AmbientSaturation(), zoneActor->AmbientBrightness());
  	out.ScaleGlow = actor->ScaleGlow() * 1.5f;
  
@@ -602,19 +2004,390 @@ index d5530d1..c93de1f 100644
  	vec3 sphereCenter(boundingSphere.x, boundingSphere.y, boundingSphere.z);
  	float sphereRadius = boundingSphere.w > 0.0f ? boundingSphere.w : 16.0f;
  
-@@ -395,10 +394,9 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
+@@ -391,14 +437,22 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
+ 	{
+ 		UActor* Light;
+ 		float Weight;
++		vec3 Color;
+ 	};
  	Candidate candidates[64];
  	int candidateCount = 0;
  
 -	LightTree.CollectLights(sphereCenter, sphereRadius);
 -	for (UActor* light : LightTree.CollectedLights)
-+	for (UActor* light : actor->TouchingLights.List)
++	if (actor->TouchingLights.SeenFrame != FrameCounter)
  	{
 -		if (!light || light->LightType() == LT_None || light->bCorona() || light->LightBrightness() == 0)
++		actor->TouchingLights.SeenFrame = FrameCounter;
++		for (auto& seen : actor->TouchingLights.Seen)
++			seen.Amount += (seen.Target - seen.Amount) * 0.15f;
++	}
++
++	for (const auto& seen : actor->TouchingLights.Seen)
++	{
++		UActor* light = seen.Light;
 +		if (!light || light->bDeleteMe() || light->LightType() == LT_None || light->bCorona() || light->LightBrightness() == 0)
  			continue;
  		if (light->bSpecialLit() != actor->bSpecialLit())
  			continue;
+@@ -416,13 +470,14 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
+ 		if (distsqr >= 1.0f)
+ 			continue;
+ 
+-		vec3 color = LightmapBuilder::GetLightColor(light);
++		vec3 color = LightmapBuilder::GetLightColor(light) * seen.Amount;
+ 		float weight = (color.r + color.g + color.b) * VertexLight::LightDistanceFalloff(distsqr);
+ 		if (weight <= 0.0f || candidateCount >= 64)
+ 			continue;
+ 
+ 		candidates[candidateCount].Light = light;
+ 		candidates[candidateCount].Weight = weight;
++		candidates[candidateCount].Color = color;
+ 		candidateCount++;
+ 	}
+ 
+@@ -437,7 +492,7 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
+ 		UActor* light = candidates[i].Light;
+ 		float lightRadius = light->WorldLightRadius();
+ 		out.Lights[lightIndex].Location = light->Location();
+-		out.Lights[lightIndex].Color = LightmapBuilder::GetLightColor(light);
++		out.Lights[lightIndex].Color = candidates[i].Color;
+ 		float invRadius = 1.0f / lightRadius;
+ 		out.Lights[lightIndex].InvRadiusSquared = invRadius * invRadius;
+ 		lightIndex++;
+diff --git a/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.cpp b/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.cpp
+index b5afb5c..d806c3e 100644
+--- a/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.cpp
++++ b/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.cpp
+@@ -1,6 +1,8 @@
+ 
+ #include "Precomp.h"
+ #include "LightmapBuilder.h"
++#include "LightBaker.h"
++#include <algorithm>
+ #include "Packages/Engine/Resources/UPalette.h"
+ #include "Packages/Engine/Resources/Level/UModel.h"
+ #include "Packages/Engine/Actors/Info/UZoneInfo.h"
+@@ -14,12 +16,13 @@
+ #include <immintrin.h>
+ #endif
+ 
+-void LightmapBuilder::Setup(UModel* model, const Coords& mapCoords, int lightMap)
++void LightmapBuilder::Setup(UModel* model, const Coords& mapCoords, int lightMap, const LightBakeResult* bake)
+ {
+ 	const LightMapIndex& lmindex = model->LightMap[lightMap];
+ 
+-	width = lmindex.UClamp;
+-	height = lmindex.VClamp;
++	Bake = bake;
++	width = bake ? bake->Width : lmindex.UClamp;
++	height = bake ? bake->Height : lmindex.VClamp;
+ 	normal = normalize(mapCoords.ZAxis);
+ 	base = mapCoords.Origin;
+ 
+@@ -33,7 +36,60 @@ void LightmapBuilder::Setup(UModel* model, const Coords& mapCoords, int lightMap
+ 	if (illuminationmap.size() < size)
+ 		illuminationmap.resize(size);
+ 
+-	CalcWorldLocations(mapCoords, lmindex);
++	if (bake)
++	{
++		LightBakeScene::Map map;
++		map.Origin = mapCoords.Origin;
++		map.U = mapCoords.XAxis;
++		map.V = mapCoords.YAxis;
++		map.Normal = normal;
++		map.PanU = lmindex.PanX;
++		map.PanV = lmindex.PanY;
++		map.UScale = lmindex.UScale;
++		map.VScale = lmindex.VScale;
++		const LightBaker::Grid grid(map, bake->Scale);
++		vec3* dest = points.data();
++		for (int y = 0; y < height; y++)
++		{
++			for (int x = 0; x < width; x++)
++				*(dest++) = grid.Point((float)x, (float)y);
++		}
++	}
++	else
++	{
++		CalcWorldLocations(mapCoords, lmindex);
++	}
++}
++
++void LightmapBuilder::Clear()
++{
++	std::fill(lightcolors.begin(), lightcolors.begin() + (size_t)width * height, vec3(0.0f));
++}
++
++bool LightmapBuilder::IsAnimated(UActor* light)
++{
++	const uint8_t type = light->LightType();
++	if (type > LT_Steady && type != LT_BackdropLight)
++		return true;
++
++	switch (light->LightEffect())
++	{
++	case LE_Searchlight:
++		// This one only updates if it has a light period
++		return light->LightPeriod() != 0;
++	case LE_TorchWaver:
++	case LE_FireWaver:
++	case LE_WateryShimmer:
++	case LE_SlowWave:
++	case LE_FastWave:
++	case LE_Shock:
++	case LE_Disco:
++	case LE_Interference:
++	case LE_Rotor:
++		return true;
++	default:
++		return false;
++	}
+ }
+ 
+ void LightmapBuilder::SetAmbientLight(UZoneInfo* zoneActor)
+@@ -43,8 +99,25 @@ void LightmapBuilder::SetAmbientLight(UZoneInfo* zoneActor)
+ 	vec3 ambientColor = hsbtorgb(zoneActor->AmbientHue(), zoneActor->AmbientSaturation(), zoneActor->AmbientBrightness()); // To do: is this the correct scale?
+ 	// To do: is there more ambient light than just from the zone?
+ 
+-	for (vec3& c : lightcolors)
+-		c = ambientColor;
++	const size_t count = (size_t)width * height;
++	if (Bake)
++	{
++		// Corners are a little darker, and light bounced off nearby walls and floors comes on top.
++		for (int y = 0; y < height; y++)
++		{
++			for (int x = 0; x < width; x++)
++			{
++				vec3 bounce;
++				float openness;
++				Bake->Upsample(x, y, bounce, openness);
++				lightcolors[(size_t)y * width + x] = ambientColor * openness + bounce;
++			}
++		}
++	}
++	else
++	{
++		std::fill(lightcolors.begin(), lightcolors.begin() + count, ambientColor);
++	}
+ 
+ 	// To do: how does polyflags affect the lightmap (if at all)?
+ 
+@@ -65,7 +138,7 @@ void LightmapBuilder::SaveStaticLight(Array<vec3>& staticLightColors)
+ 	std::memcpy(staticLightColors.data(), lightcolors.data(), width * height * sizeof(vec3));
+ }
+ 
+-void LightmapBuilder::AddStaticLights(UModel* model, int lightMap)
++void LightmapBuilder::AddStaticLights(UModel* model, int lightMap, LightSet set)
+ {
+ 	size_t count = (size_t)width * height;
+ 
+@@ -76,9 +149,21 @@ void LightmapBuilder::AddStaticLights(UModel* model, int lightMap)
+ 		for (int lightindex = 0; lightlist[lightindex] != nullptr; lightindex++)
+ 		{
+ 			UActor* light = lightlist[lightindex];
++			if (set == LightSet::Fixed && !light->bStatic())
++				continue;
++			if ((set == LightSet::Steady && IsAnimated(light)) || (set == LightSet::Animated && !IsAnimated(light)))
++				continue;
+ 			if (light->LightType() != LT_None && light->LightBrightness() > 0)
+ 			{
+-				Shadow.Load(model, lightMap, lightindex);
++				if (Bake)
++				{
++					if (!Shadow.Load(*Bake, lightindex))
++						continue;
++				}
++				else
++				{
++					Shadow.Load(model, lightMap, lightindex);
++				}
+ 				Effect.Run(light, width, height, WorldLocations(), base, WorldNormal(), Shadow.Pixels(), illuminationmap.data());
+ 				AddLightContribution(light);
+ 			}
+@@ -86,12 +171,17 @@ void LightmapBuilder::AddStaticLights(UModel* model, int lightMap)
+ 	}
+ }
+ 
+-void LightmapBuilder::AddDynamicLights(UModel* model, int lightMap, const Array<UActor*>& lights)
++void LightmapBuilder::AddDynamicLights(UModel* model, int lightMap, const Array<UActor*>& lights, bool frontOnly)
+ {
+-	size_t count = (size_t)width * height;
+-	Shadow.Clear(model, lightMap);
++	if (lights.empty())
++		return;
++	Shadow.Clear(width, height);
+ 	for (UActor* light : lights)
+ 	{
++		// The light effects brighten both sides of a surface, so a glow used to shine through
++		// floors and walls from the room behind them.
++		if (frontOnly && dot(light->Location() - base, normal) <= 0.0f)
++			continue;
+ 		if (light->LightType() != LT_None && light->LightBrightness() > 0)
+ 		{
+ 			Effect.Run(light, width, height, WorldLocations(), base, WorldNormal(), Shadow.Pixels(), illuminationmap.data());
+@@ -164,6 +254,17 @@ void LightmapBuilder::AddLightContribution(UActor* light)
+ #endif
+ }
+ 
++// Palettes are stored red first. Reading them blue first made explosions light the room blue.
++static vec3 PaletteColor(UPalette* palette, float t)
++{
++	const int count = (int)palette->Colors.size();
++	const uint32_t color = palette->Colors[std::clamp((int)(t * count), 0, count - 1)];
++	return vec3(
++		(color & 0xff) * (1.0f / 255.0f),
++		((color >> 8) & 0xff) * (1.0f / 255.0f),
++		((color >> 16) & 0xff) * (1.0f / 255.0f));
++}
++
+ vec3 LightmapBuilder::GetLightColor(UActor* light)
+ {
+ 	constexpr float phaseScale = (1.0f / 255.0f);
+@@ -214,11 +315,7 @@ vec3 LightmapBuilder::GetLightColor(UActor* light)
+ 		UPalette* palette = light->Skin()->Palette();
+ 		if (palette->Colors.empty())
+ 			return vec3(0.0f);
+-		uint32_t color = palette->Colors[(int)(t * palette->Colors.size())];
+-		return vec3(
+-			((color >> 16) & 0xff) * (1.0f / 255.0f),
+-			((color >> 8) & 0xff) * (1.0f / 255.0f),
+-			(color & 0xff) * (1.0f / 255.0f));
++		return PaletteColor(palette, t);
+ 	}
+ 	case LT_TexturePaletteLoop:
+ 	{
+@@ -231,11 +328,7 @@ vec3 LightmapBuilder::GetLightColor(UActor* light)
+ 		UPalette* palette = light->Skin()->Palette();
+ 		if (palette->Colors.empty())
+ 			return vec3(0.0f);
+-		uint32_t color = palette->Colors[(int)(t * palette->Colors.size())];
+-		return vec3(
+-			((color >> 16) & 0xff) * (1.0f / 255.0f),
+-			((color >> 8) & 0xff) * (1.0f / 255.0f),
+-			(color & 0xff) * (1.0f / 255.0f));
++		return PaletteColor(palette, t);
+ 	}
+ 	}
+ }
+@@ -289,8 +382,9 @@ void LightmapBuilder::CalcWorldLocations(Coords MapCoords, const LightMapIndex&
+ 
+ 	for (int y = 0; y < height; y++)
+ 	{
+-		float x0 = uv[0].x + leftStep * (y + 0.5f - uv[0].y) + 0.5f;
+-		float x1 = uv[1].x + rightStep * (y + 0.5f - uv[1].y) + 0.5f;
++		// No half texel on top here: the renderer has none, and it shifted the light sideways.
++		float x0 = uv[0].x + leftStep * (y + 0.5f - uv[0].y);
++		float x1 = uv[1].x + rightStep * (y + 0.5f - uv[1].y);
+ 		float t0 = (y + 0.5f - uv[0].y) / leftDY;
+ 		float t1 = (y + 0.5f - uv[1].y) / rightDY;
+ 		vec3 p0 = mix(p[0], p[2], t0);
+diff --git a/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.h b/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.h
+index 5317438..04392a6 100644
+--- a/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.h
++++ b/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.h
+@@ -11,13 +11,23 @@ class UZoneInfo;
+ class Coords;
+ struct Poly;
+ 
++struct LightBakeResult;
++
+ class LightmapBuilder
+ {
+ public:
+-	void Setup(UModel* model, const Coords& mapCoords, int lightMap);
++	// With a bake result the lightmap is built at the bake's finer resolution.
++	void Setup(UModel* model, const Coords& mapCoords, int lightMap, const LightBakeResult* bake = nullptr);
+ 	void SetAmbientLight(UZoneInfo* zoneActor);
+-	void AddStaticLights(UModel* model, int lightMap);
+-	void AddDynamicLights(UModel* model, int lightMap, const Array<UActor*>& lights);
++	void Clear();
++
++	// Fixed leaves out lamps that a script can switch off
++	enum class LightSet { All, Steady, Animated, Fixed };
++	void AddStaticLights(UModel* model, int lightMap, LightSet set = LightSet::All);
++	void AddDynamicLights(UModel* model, int lightMap, const Array<UActor*>& lights, bool frontOnly);
++
++	// Lights that look different every frame.
++	static bool IsAnimated(UActor* light);
+ 
+ 	void LoadStaticLight(const Array<vec3>& staticLightColors);
+ 	void SaveStaticLight(Array<vec3>& staticLightColors);
+@@ -34,6 +44,8 @@ private:
+ 
+ 	void CalcWorldLocations(Coords MapCoords, const LightMapIndex& lmindex);
+ 
++	const LightBakeResult* Bake = nullptr;
++
+ 	void AddLightContribution(UActor* light);
+ 
+ 	int width = 0;
+diff --git a/src/SurrealEngine/SurrealEngine/Light/Shadowmap.cpp b/src/SurrealEngine/SurrealEngine/Light/Shadowmap.cpp
+index 8f1ace8..dbc9e5b 100644
+--- a/src/SurrealEngine/SurrealEngine/Light/Shadowmap.cpp
++++ b/src/SurrealEngine/SurrealEngine/Light/Shadowmap.cpp
+@@ -1,6 +1,7 @@
+ 
+ #include "Precomp.h"
+ #include "Shadowmap.h"
++#include "LightBaker.h"
+ #include "Math/vec.h"
+ #include "Packages/Engine/Resources/Level/UModel.h"
+ 
+@@ -26,11 +27,25 @@ Shadowmap::Shadowmap()
+ 	}
+ }
+ 
+-void Shadowmap::Clear(UModel* model, int lightMap)
++bool Shadowmap::Load(const LightBakeResult& bake, int lightindex)
++{
++	if (lightindex >= (int)bake.Visibility.size() || bake.Visibility[lightindex].empty())
++		return false;
++	const std::vector<uint8_t>& src = bake.Visibility[lightindex];
++	width = bake.Width;
++	height = bake.Height;
++	if (pixels.size() < src.size())
++		pixels.resize(src.size());
++	// The blur weights used for the map's own shadow bits add up to two. Levels are balanced
++	// around that, so a fully lit texel is two here as well.
++	const float scale = 2.0f / 255.0f;
++	for (size_t i = 0; i < src.size(); i++)
++		pixels[i] = src[i] * scale;
++	return true;
++}
++
++void Shadowmap::Clear(int width, int height)
+ {
+-	const LightMapIndex& lmindex = model->LightMap[lightMap];
+-	int width = lmindex.UClamp;
+-	int height = lmindex.VClamp;
+ 	int size = width * height;
+ 	if (pixels.size() < size)
+ 		pixels.resize(size);
+diff --git a/src/SurrealEngine/SurrealEngine/Light/Shadowmap.h b/src/SurrealEngine/SurrealEngine/Light/Shadowmap.h
+index 6ca02d5..7498ced 100644
+--- a/src/SurrealEngine/SurrealEngine/Light/Shadowmap.h
++++ b/src/SurrealEngine/SurrealEngine/Light/Shadowmap.h
+@@ -3,13 +3,16 @@
+ class UModel;
+ class BspSurface;
+ 
++struct LightBakeResult;
++
+ class Shadowmap
+ {
+ public:
+ 	Shadowmap();
+ 
+ 	void Load(UModel* model, int lightMap, int lightindex);
+-	void Clear(UModel* model, int lightMap);
++	bool Load(const LightBakeResult& bake, int lightindex);
++	void Clear(int width, int height);
+ 
+ 	int Width() const { return width; }
+ 	int Height() const { return height; }
 diff --git a/src/SurrealEngine/SurrealEngine/Math/FrustumPlanes.h b/src/SurrealEngine/SurrealEngine/Math/FrustumPlanes.h
 index e55297c..1cfafae 100644
 --- a/src/SurrealEngine/SurrealEngine/Math/FrustumPlanes.h
@@ -830,7 +2603,7 @@ index 1a3bcbb..5f05643 100644
  
  		if (actor->bDeleteMe())
 diff --git a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h
-index e214ff8..26fff0e 100644
+index e214ff8..cd528aa 100644
 --- a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h
 +++ b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h
 @@ -379,6 +379,8 @@ class UActor : public UObject
@@ -842,14 +2615,20 @@ index e214ff8..26fff0e 100644
  	UActor* Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std::optional<NameString> SpawnTag, std::optional<vec3> SpawnLocation, std::optional<Rotator> SpawnRotation);
  	bool Destroy();
  	void InitBase();
-@@ -575,6 +577,7 @@ public:
+@@ -575,8 +577,13 @@ public:
  	struct
  	{
  		bool NeedsUpdate = true;
 +		int Frame = 0;
  		vec3 Location = vec3(0.0f);
  		Array<UActor*> List;
++		// How much of each light reaches the actor, gliding from Amount to Target
++		struct SeenLight { UActor* Light; float Amount; float Target; };
++		Array<SeenLight> Seen;
++		int SeenFrame = 0;
  	} TouchingLights;
+ 
+ 	// Fog between actor and camera
 diff --git a/src/SurrealEngine/SurrealEngine/Render/BspClipper.cpp b/src/SurrealEngine/SurrealEngine/Render/BspClipper.cpp
 index 11f3ef2..540aea9 100644
 --- a/src/SurrealEngine/SurrealEngine/Render/BspClipper.cpp
@@ -1931,7 +3710,7 @@ index a5fac40..2b47244 100644
  			break;
  		case StatementResult::AccessedNone:
 diff --git a/uwp/AppxManifest.xml b/uwp/AppxManifest.xml
-index b128687..32ce0ac 100644
+index b128687..56c1e49 100644
 --- a/uwp/AppxManifest.xml
 +++ b/uwp/AppxManifest.xml
 @@ -8,7 +8,7 @@
@@ -1939,7 +3718,7 @@ index b128687..32ce0ac 100644
        Name="Rockso85.SurrealX"
        Publisher="CN=SurrealUWPDev"
 -      Version="1.0.0.0"
-+      Version="1.0.12.0"
++      Version="1.0.13.0"
        ProcessorArchitecture="x64" />
  
    <Properties>
