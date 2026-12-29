@@ -6633,7 +6633,7 @@ index 9ef6f37..58ed766 100644
  	return {};
  }
 diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp
-index db734a1..a6d4090 100644
+index db734a1..80667a1 100644
 --- a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp
 +++ b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp
 @@ -68,9 +68,44 @@ int D3D11RenderDevice::GetSettingsMultisample()
@@ -6775,12 +6775,14 @@ index db734a1..a6d4090 100644
  		result = Device->CreateShaderResourceView(SceneBuffers.DepthBuffer, &depthSrvDesc, SceneBuffers.DepthShaderView.TypedInitPtr());
  		if (SUCCEEDED(result))
  			SetDebugName(SceneBuffers.DepthShaderView, "SceneBuffers.DepthShaderView");
-@@ -825,6 +879,26 @@ void D3D11RenderDevice::ResizeSceneBuffers(int width, int height, int multisampl
+@@ -825,6 +879,28 @@ void D3D11RenderDevice::ResizeSceneBuffers(int width, int height, int multisampl
  			SceneBuffers.DepthShaderView.reset();
  	}
  
++	DepthIsReadable = false;
 +	if (SceneBuffers.DepthShaderView)
 +	{
++		DepthIsReadable = true;
 +		texDesc = {};
 +		texDesc.Usage = D3D11_USAGE_DEFAULT;
 +		texDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
@@ -6802,7 +6804,7 @@ index db734a1..a6d4090 100644
  	// Normal target: same size and sample count as the colour buffer, because it is drawn alongside
  	// it and targets bound together must match.
  	{
-@@ -1265,7 +1339,7 @@ void D3D11RenderDevice::CreateSceneSamplers()
+@@ -1265,7 +1341,7 @@ void D3D11RenderDevice::CreateSceneSamplers()
  		samplerDesc.BorderColor[1] = 1.0f;
  		samplerDesc.BorderColor[2] = 1.0f;
  		samplerDesc.BorderColor[3] = 1.0f;
@@ -6811,7 +6813,7 @@ index db734a1..a6d4090 100644
  		samplerDesc.MipLODBias = (float)dummyMipmapCount + LODBias;
  		samplerDesc.Filter = filter;
  		samplerDesc.AddressU = addressmode;
-@@ -1364,6 +1438,9 @@ void D3D11RenderDevice::ReleaseSceneBuffers()
+@@ -1364,6 +1440,9 @@ void D3D11RenderDevice::ReleaseSceneBuffers()
  	SceneBuffers.PPHitBufferView.reset();
  	SceneBuffers.DepthBufferView.reset();
  	SceneBuffers.DepthShaderView.reset();
@@ -6821,7 +6823,7 @@ index db734a1..a6d4090 100644
  	SceneBuffers.NormalShaderView.reset();
  	SceneBuffers.NormalBufferView.reset();
  	SceneBuffers.NormalBuffer.reset();
-@@ -1456,6 +1533,8 @@ void D3D11RenderDevice::RunBloomPass()
+@@ -1456,6 +1535,8 @@ void D3D11RenderDevice::RunBloomPass()
  	Context->VSSetShader(PresentPass.PPStep, nullptr, 0);
  	Context->RSSetState(PresentPass.RasterizerState);
  	Context->PSSetConstantBuffers(0, 1, cbs);
@@ -6830,7 +6832,7 @@ index db734a1..a6d4090 100644
  	Context->OMSetDepthStencilState(PresentPass.DepthStencilState, 0);
  	Context->OMSetBlendState(PresentPass.BlendState, nullptr, 0xffffffff);
  	Context->UpdateSubresource(BloomPass.ConstantBuffer, 0, nullptr, &pushconstants, 0, 0);
-@@ -1531,7 +1610,7 @@ void D3D11RenderDevice::RunBloomPass()
+@@ -1531,7 +1612,7 @@ void D3D11RenderDevice::RunBloomPass()
  	// Add bloom back to scene post process texture:
  	viewport.Width = (float)SceneBuffers.Width;
  	viewport.Height = (float)SceneBuffers.Height;
@@ -6839,7 +6841,7 @@ index db734a1..a6d4090 100644
  	srvs[0] = SceneBuffers.BlurLevels[0].VTextureSRV.get();
  	Context->OMSetRenderTargets(1, rtvs, nullptr);
  	Context->OMSetBlendState(BloomPass.AdditiveBlendState, nullptr, 0xffffffff);
-@@ -1998,6 +2077,237 @@ void D3D11RenderDevice::CreateBloomPass()
+@@ -1998,6 +2079,237 @@ void D3D11RenderDevice::CreateBloomPass()
  	SetDebugName(BloomPass.AdditiveBlendState, "BloomPass.AdditiveBlendState");
  }
  
@@ -7077,7 +7079,7 @@ index db734a1..a6d4090 100644
  void D3D11RenderDevice::CreatePresentPass()
  {
  	std::vector<vec2> positions =
-@@ -2177,7 +2487,7 @@ void D3D11RenderDevice::Lock(vec4 InFlashScale, vec4 InFlashFog, vec4 ScreenClea
+@@ -2177,7 +2489,7 @@ void D3D11RenderDevice::Lock(vec4 InFlashScale, vec4 InFlashFog, vec4 ScreenClea
  	{
  		try
  		{
@@ -7086,7 +7088,7 @@ index db734a1..a6d4090 100644
  		}
  		catch (const std::exception& e)
  		{
-@@ -2199,19 +2509,33 @@ void D3D11RenderDevice::Lock(vec4 InFlashScale, vec4 InFlashFog, vec4 ScreenClea
+@@ -2199,19 +2511,33 @@ void D3D11RenderDevice::Lock(vec4 InFlashScale, vec4 InFlashFog, vec4 ScreenClea
  
  	FLOAT color[4] = { ScreenClear.x, ScreenClear.y, ScreenClear.z, ScreenClear.w };
  	FLOAT zero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -7123,7 +7125,7 @@ index db734a1..a6d4090 100644
  	Context->OMSetRenderTargets(targetCount, views, SceneBuffers.DepthBufferView);
  
  	UINT stride = sizeof(D3D11SceneVertex);
-@@ -2225,16 +2549,10 @@ void D3D11RenderDevice::Lock(vec4 InFlashScale, vec4 InFlashFog, vec4 ScreenClea
+@@ -2225,16 +2551,10 @@ void D3D11RenderDevice::Lock(vec4 InFlashScale, vec4 InFlashFog, vec4 ScreenClea
  	Context->VSSetConstantBuffers(0, 1, cbs);
  
  	D3D11_RECT box = {};
@@ -7143,7 +7145,7 @@ index db734a1..a6d4090 100644
  }
  
  D3D11PresentPushConstants D3D11RenderDevice::GetD3D11PresentPushConstants()
-@@ -2317,11 +2635,6 @@ void D3D11RenderDevice::Unlock(bool Blit)
+@@ -2317,11 +2637,6 @@ void D3D11RenderDevice::Unlock(bool Blit)
  			Context->CopyResource(SceneBuffers.PPImage[0], SceneBuffers.ColorBuffer);
  		}
  
@@ -7155,7 +7157,7 @@ index db734a1..a6d4090 100644
  		// After bloom, so the indirect term sees the same image the present pass will read.
  		if (PackGI)
  		{
-@@ -2358,6 +2671,8 @@ void D3D11RenderDevice::Unlock(bool Blit)
+@@ -2358,6 +2673,8 @@ void D3D11RenderDevice::Unlock(bool Blit)
  		Context->PSSetShader(PresentPass.Present[presentShader], nullptr, 0);
  		Context->PSSetConstantBuffers(0, 1, cbs);
  		Context->PSSetShaderResources(0, 2, psResources);
@@ -7164,7 +7166,7 @@ index db734a1..a6d4090 100644
  		Context->OMSetDepthStencilState(PresentPass.DepthStencilState, 0);
  		Context->OMSetBlendState(PresentPass.BlendState, nullptr, 0xffffffff);
  		Context->UpdateSubresource(PresentPass.PresentConstantBuffer, 0, nullptr, &pushconstants, 0, 0);
-@@ -2624,6 +2939,7 @@ void D3D11RenderDevice::DrawComplexSurface(SurfaceInfo& Surface, SurfaceFacet& F
+@@ -2624,6 +2941,7 @@ void D3D11RenderDevice::DrawComplexSurface(SurfaceInfo& Surface, SurfaceFacet& F
  	info.packlights = {};
  	int lightCount = Surface.NumLights < SurfaceInfo::MaxSurfaceLights ? Surface.NumLights : SurfaceInfo::MaxSurfaceLights;
  	info.packlights.Params = vec4((float)lightCount, 0.0f, 0.0f, 0.0f);
@@ -7172,7 +7174,7 @@ index db734a1..a6d4090 100644
  	// Live level lighting starts from the zone's ambient, exactly as the lightmap bake does.
  	info.packlights.Ambient = vec4(Surface.Ambient, 1.0f);
  	for (int i = 0; i < SurfaceInfo::MaxSurfaceLights; i++)
-@@ -2658,7 +2974,20 @@ void D3D11RenderDevice::DrawComplexSurface(SurfaceInfo& Surface, SurfaceFacet& F
+@@ -2658,7 +2976,20 @@ void D3D11RenderDevice::DrawComplexSurface(SurfaceInfo& Surface, SurfaceFacet& F
  	if (info.fogmap != nulltex)
  		info.detailtex = info.fogmap;
  
@@ -7194,7 +7196,7 @@ index db734a1..a6d4090 100644
  	SetDescriptorSet(PolyFlags, info);
  
  	DrawComplexSurfaceFaces(info);
-@@ -2677,6 +3006,7 @@ void D3D11RenderDevice::DrawComplexSurfaceFaces(const ComplexSurfaceInfo& info)
+@@ -2677,6 +3008,7 @@ void D3D11RenderDevice::DrawComplexSurfaceFaces(const ComplexSurfaceInfo& info)
  	if (info.detailtex != nulltex && info.fogmap == nulltex) flags |= 4;
  	if (info.fogmap != nulltex) flags |= 8;
  	if (LightMode == 1) flags |= 64;
@@ -7202,7 +7204,7 @@ index db734a1..a6d4090 100644
  	// Live level lighting replaces the lightmap rather than adding to it: the shader evaluates
  	// the same lights and ambient the bake used, so applying both would count them twice.
  	if (PackDynamicLighting && info.lightmap != nulltex)
-@@ -2713,12 +3043,6 @@ void D3D11RenderDevice::DrawComplexSurfaceFaces(const ComplexSurfaceInfo& info)
+@@ -2713,12 +3045,6 @@ void D3D11RenderDevice::DrawComplexSurfaceFaces(const ComplexSurfaceInfo& info)
  	vec4 color = info.editorcolor ? *info.editorcolor : vec4(1.0f);
  	color = vec4(color.r * WorldDim, color.g * WorldDim, color.b * WorldDim, color.a);
  
@@ -7215,7 +7217,7 @@ index db734a1..a6d4090 100644
  	auto pts = info.facet->Vertices;
  	uint32_t vcount = info.facet->VertexCount;
  
-@@ -2812,6 +3136,14 @@ void D3D11RenderDevice::SetPackLighting(const vec3& ambient, float scaleGlow, co
+@@ -2812,6 +3138,14 @@ void D3D11RenderDevice::SetPackLighting(const vec3& ambient, float scaleGlow, co
  		ActorPackLights.Position[i] = vec4(viewPos.x, viewPos.y, viewPos.z, invRadiusSquared[i]);
  		ActorPackLights.Color[i] = vec4(colors[i], 1.0f);
  	}
@@ -7230,7 +7232,7 @@ index db734a1..a6d4090 100644
  	ActorLightsValid = true;
  }
  
-@@ -3237,8 +3569,8 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
+@@ -3237,8 +3571,8 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
  		Context->OMSetRenderTargets(1, rtvs, nullptr);
  
  		D3D11_VIEWPORT viewport = {};
@@ -7241,7 +7243,7 @@ index db734a1..a6d4090 100644
  		viewport.MaxDepth = 1.0f;
  		Context->RSSetViewports(1, &viewport);
  
-@@ -3263,6 +3595,8 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
+@@ -3263,6 +3597,8 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
  		Context->PSSetShader(PresentPass.Present[presentShader], nullptr, 0);
  		Context->PSSetConstantBuffers(0, 1, cbs);
  		Context->PSSetShaderResources(0, 2, psResources);
@@ -7250,7 +7252,7 @@ index db734a1..a6d4090 100644
  		Context->OMSetDepthStencilState(PresentPass.DepthStencilState, 0);
  		Context->OMSetBlendState(PresentPass.BlendState, nullptr, 0xffffffff);
  		Context->UpdateSubresource(PresentPass.PresentConstantBuffer, 0, nullptr, &pushconstants, 0, 0);
-@@ -3288,9 +3622,10 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
+@@ -3288,9 +3624,10 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
  		{
  			int desty = GammaCorrectScreenshots ? y : (h - y - 1);
  			uint8_t* dest = (uint8_t*)data + desty * w * 4;
@@ -7262,7 +7264,7 @@ index db734a1..a6d4090 100644
  				float red = halfToFloatSimple(*(src++));
  				float green = halfToFloatSimple(*(src++));
  				float blue = halfToFloatSimple(*(src++));
-@@ -3325,6 +3660,7 @@ void D3D11RenderDevice::EndFlash()
+@@ -3325,6 +3662,7 @@ void D3D11RenderDevice::EndFlash()
  		SceneConstants.ObjectToProjection = mat4::identity();
  		SceneConstants.ObjectToView = mat4::identity();
  		SceneConstants.NearClip = vec4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -7270,7 +7272,7 @@ index db734a1..a6d4090 100644
  		Context->UpdateSubresource(ScenePass.ConstantBuffer, 0, nullptr, &SceneConstants, 0, 0);
  
  		SetPipeline(PF_Highlighted, true);
-@@ -3356,6 +3692,24 @@ void D3D11RenderDevice::EndFlash()
+@@ -3356,6 +3694,24 @@ void D3D11RenderDevice::EndFlash()
  		if (CurrentFrame)
  			SetSceneNode(CurrentFrame);
  	}
@@ -7295,7 +7297,7 @@ index db734a1..a6d4090 100644
  }
  
  void D3D11RenderDevice::SetSceneNode(SceneNode* Frame)
-@@ -3369,10 +3723,13 @@ void D3D11RenderDevice::SetSceneNode(SceneNode* Frame)
+@@ -3369,10 +3725,13 @@ void D3D11RenderDevice::SetSceneNode(SceneNode* Frame)
  	RFY2 = 2.0f * RProjZ * Aspect / Frame->FY;
  
  	SceneViewport = {};
@@ -7313,7 +7315,7 @@ index db734a1..a6d4090 100644
  	SceneViewport.MinDepth = 0.1f;
  	SceneViewport.MaxDepth = 1.0f;
  	Context->RSSetViewports(1, &SceneViewport);
-@@ -3385,6 +3742,7 @@ void D3D11RenderDevice::SetSceneNode(SceneNode* Frame)
+@@ -3385,6 +3744,7 @@ void D3D11RenderDevice::SetSceneNode(SceneNode* Frame)
  
  	SceneConstants.ObjectToView = Frame->WorldToView * Frame->ObjectToWorld;
  	SceneConstants.NearClip = Frame->NearClip;
@@ -7321,7 +7323,7 @@ index db734a1..a6d4090 100644
  
  	Context->UpdateSubresource(ScenePass.ConstantBuffer, 0, nullptr, &SceneConstants, 0, 0);
  }
-@@ -3497,6 +3855,17 @@ void D3D11RenderDevice::DrawEntry(const DrawBatchEntry& entry)
+@@ -3497,6 +3857,17 @@ void D3D11RenderDevice::DrawEntry(const DrawBatchEntry& entry)
  	}
  	Context->PSSetShader(entry.Pipeline->PixelShader, nullptr, 0);
  
@@ -7339,7 +7341,7 @@ index db734a1..a6d4090 100644
  	Context->OMSetBlendState(entry.Pipeline->BlendState, entry.BlendConstants, 0xffffffff);
  	Context->OMSetDepthStencilState(entry.Pipeline->DepthStencilState, StencilRef);
  
-@@ -3507,7 +3876,11 @@ void D3D11RenderDevice::DrawEntry(const DrawBatchEntry& entry)
+@@ -3507,7 +3878,11 @@ void D3D11RenderDevice::DrawEntry(const DrawBatchEntry& entry)
  	Context->DrawIndexed((UINT)icount, (UINT)entry.SceneIndexStart, 0);
  	Stats.DrawCalls++;
  
@@ -7353,7 +7355,7 @@ index db734a1..a6d4090 100644
  
  // Face basis shared with the shadow lookup in Scene.frag. Both sides pick a face by the dominant
 diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.h b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.h
-index 8034d05..61ef347 100644
+index 8034d05..6793667 100644
 --- a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.h
 +++ b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.h
 @@ -37,6 +37,7 @@ struct D3D11ScenePushConstants
@@ -7393,7 +7395,7 @@ index 8034d05..61ef347 100644
  	void Draw2DPoint(vec4 Color, uint32_t LineFlags, float X1, float Y1, float X2, float Y2, float Z) override;
  	void SetStencilRef(int reference) override;
 +	std::string RenderSizeText() const override;
-+	bool DepthReadable() const override { return EffectPass.Available && SceneBuffers.DepthShaderView.get() != nullptr; }
++	bool DepthReadable() const override { return EffectPass.Available && DepthIsReadable; }
  	void ClearZ() override;
  	void PushHit(const uint8_t* Data, int Count) override;
  	void PopHit(int Count, bool bForce) override;
@@ -7423,12 +7425,13 @@ index 8034d05..61ef347 100644
  		float LODBias = 0.0f;
  	} ScenePass;
  
-@@ -302,6 +329,28 @@ public:
+@@ -302,6 +329,29 @@ public:
  		ComPtr<ID3D11Buffer> GIConstantBuffer;
  	} GIPass;
  
 +	// Contact shading, light shafts and water. All or nothing: if one of the shaders is refused
 +	// the game runs on without them.
++	bool DepthIsReadable = false;
 +	struct
 +	{
 +		bool Available = false;
@@ -7452,7 +7455,7 @@ index 8034d05..61ef347 100644
  	std::unique_ptr<D3D11TextureManager> Textures;
  	std::unique_ptr<D3D11UploadManager> Uploads;
  
-@@ -341,6 +390,11 @@ private:
+@@ -341,6 +391,11 @@ private:
  
  	void CreatePresentPass();
  	void CreateBloomPass();
@@ -7464,7 +7467,7 @@ index 8034d05..61ef347 100644
  	void CreateGIPass();
  	void SetGlobalIlluminationEnabled(bool enabled);
  	void RunGIPass();
-@@ -356,6 +410,8 @@ private:
+@@ -356,6 +411,8 @@ private:
  	void ReleaseSceneBuffers();
  
  	void RunBloomPass();
