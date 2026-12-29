@@ -540,4 +540,1999 @@ index 17a4a6d..d7b8be3 100644
 @@ -3158,6 +3570,8 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
  		hint = "A select   B back   Start resume";
  	else if (consoleOverlayPage == ConsoleOverlayPage::Confirm)
- 		hint = "A select   B cance
+ 		hint = "A select   B cancel   Start resume";
++	else if (consoleOverlayPage == ConsoleOverlayPage::Shop)
++		hint = "A buy   B back   Start resume";
+ 	// Say that the list continues, so a scrolled view is not mistaken for the whole page.
+ 	if (last - first < count)
+ 		hint += "   " + std::to_string(first + 1) + "-" + std::to_string(last) + " of " + std::to_string(count);
+diff --git a/src/SurrealEngine/SurrealEngine/Engine.h b/src/SurrealEngine/SurrealEngine/Engine.h
+index 5e5ecab..ed9342a 100644
+--- a/src/SurrealEngine/SurrealEngine/Engine.h
++++ b/src/SurrealEngine/SurrealEngine/Engine.h
+@@ -277,7 +277,7 @@ public:
+ 	// console therefore draws its own overlay into the game frame and keeps its state here.
+ 	bool consoleOverlayVisible = false;
+ 	// Two pages, so the top level list stays short enough to read from a couch.
+-	enum class ConsoleOverlayPage { Root, Difficulty, Settings, Save, Load, Confirm };
++	enum class ConsoleOverlayPage { Root, Difficulty, Settings, Save, Load, Confirm, Shop };
+ 	ConsoleOverlayPage consoleOverlayPage = ConsoleOverlayPage::Root;
+ 	int consoleOverlayIndex = 0;
+ 	// First visible row. The list is taller than the canvas once HUD scale shrinks it.
+diff --git a/src/SurrealEngine/SurrealEngine/Light/LightSystem.cpp b/src/SurrealEngine/SurrealEngine/Light/LightSystem.cpp
+index 9c87f07..9c6dcdb 100644
+--- a/src/SurrealEngine/SurrealEngine/Light/LightSystem.cpp
++++ b/src/SurrealEngine/SurrealEngine/Light/LightSystem.cpp
+@@ -124,9 +124,14 @@ void LightSystem::UpdateLightList(UActor* actor)
+ {
+ 	vec3 location = actor->Location();
+ 
+-	if (!actor->TouchingLights.NeedsUpdate && actor->TouchingLights.Location == location)
++	// Things that stand still are rechecked about once a second, for lights that move, switch on
++	// or go away. The spread keeps a room full of them from all rechecking on the same frame.
++	const int maxAge = 45 + (int)(((size_t)actor >> 5) % 30);
++	if (!actor->TouchingLights.NeedsUpdate && actor->TouchingLights.Location == location &&
++		FrameCounter - actor->TouchingLights.Frame < maxAge)
+ 		return;
+ 
++	actor->TouchingLights.Frame = FrameCounter;
+ 	actor->TouchingLights.NeedsUpdate = false;
+ 	actor->TouchingLights.Location = location;
+ 	actor->TouchingLights.List.clear();
+diff --git a/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp b/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp
+index d5530d1..c93de1f 100644
+--- a/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp
++++ b/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp
+@@ -376,10 +376,9 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
+ 	out.AmbientColor = ambientGlow + hsbtorgb(zoneActor->AmbientHue(), zoneActor->AmbientSaturation(), zoneActor->AmbientBrightness());
+ 	out.ScaleGlow = actor->ScaleGlow() * 1.5f;
+ 
+-	// TouchingLights is filled by the engine's touch notifications, which this port does not run
+-	// for every actor, so most meshes ended up with no lights at all: they drew with the zone's
+-	// ambient only, which is black in a dark zone and blue wherever the zone's ambient is blue.
+-	// Query the light tree around the actor's bounding sphere instead, the same way surfaces do.
++	// TouchingLights is filled by UpdateLightList just before the mesh is drawn, and only holds
++	// lights with a clear line to the actor. Taking every light in range from the light tree
++	// instead lit characters, weapons and items through walls and floors.
+ 	vec3 sphereCenter(boundingSphere.x, boundingSphere.y, boundingSphere.z);
+ 	float sphereRadius = boundingSphere.w > 0.0f ? boundingSphere.w : 16.0f;
+ 
+@@ -395,10 +394,9 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
+ 	Candidate candidates[64];
+ 	int candidateCount = 0;
+ 
+-	LightTree.CollectLights(sphereCenter, sphereRadius);
+-	for (UActor* light : LightTree.CollectedLights)
++	for (UActor* light : actor->TouchingLights.List)
+ 	{
+-		if (!light || light->LightType() == LT_None || light->bCorona() || light->LightBrightness() == 0)
++		if (!light || light->bDeleteMe() || light->LightType() == LT_None || light->bCorona() || light->LightBrightness() == 0)
+ 			continue;
+ 		if (light->bSpecialLit() != actor->bSpecialLit())
+ 			continue;
+diff --git a/src/SurrealEngine/SurrealEngine/Math/FrustumPlanes.h b/src/SurrealEngine/SurrealEngine/Math/FrustumPlanes.h
+index e55297c..1cfafae 100644
+--- a/src/SurrealEngine/SurrealEngine/Math/FrustumPlanes.h
++++ b/src/SurrealEngine/SurrealEngine/Math/FrustumPlanes.h
+@@ -23,9 +23,9 @@ public:
+ 
+ 	vec4 planes[6];
+ 
+-private:
+ 	static IntersectionTestResult planeAABB(const vec4& plane, const BBox& aabb);
+ 
++private:
+ 	static vec4 leftFrustumPlane(const mat4& matrix);
+ 	static vec4 rightFrustumPlane(const mat4& matrix);
+ 	static vec4 topFrustumPlane(const mat4& matrix);
+diff --git a/src/SurrealEngine/SurrealEngine/Package/Package.cpp b/src/SurrealEngine/SurrealEngine/Package/Package.cpp
+index 78b0a27..f341f9f 100644
+--- a/src/SurrealEngine/SurrealEngine/Package/Package.cpp
++++ b/src/SurrealEngine/SurrealEngine/Package/Package.cpp
+@@ -5,6 +5,7 @@
+ #include "PackageStream.h"
+ #include "PackageManager.h"
+ #include "Utils/File.h"
++#include "Utils/Logger.h"
+ #include "Packages/Core/UObject.h"
+ #include "Packages/Core/UClass.h"
+ 
+@@ -185,6 +186,13 @@ UObject* Package::GetUObject(int objref)
+ 			obj = Packages->GetPackage("UnrealShare")->GetUObject(className, objectName, group);
+ 		else if (!obj && packageName == "UnrealShare")
+ 			obj = Packages->GetPackage("UnrealI")->GetUObject(className, objectName, group);
++
++		static int missingLogs = 0;
++		if (!obj && missingLogs < 40)
++		{
++			missingLogs++;
++			LogMessage("Missing object: " + className.ToString() + " " + packageName.ToString() + "." + group + "." + objectName.ToString() + " wanted by " + Name.ToString());
++		}
+ 		return obj;
+ 	}
+ 	else
+@@ -410,13 +418,15 @@ std::string Package::GetExportName(int objref)
+ 	if (objref <= 0)
+ 		return "None";
+ 
+-	ExportTableEntry& entry = ExportTable[objref];
+-	std::string objname = NameTable[entry.ObjName].Name.ToString();
++	// A pointer, not a reference: assigning to a reference here overwrote the object's own table
++	// entry with its group's, so the next map could no longer find that object by name.
++	const ExportTableEntry* entry = &ExportTable[objref];
++	std::string objname = NameTable[entry->ObjName].Name.ToString();
+ 
+-	while (entry.ObjOuter != 0)
++	while (entry->ObjOuter > 0)
+ 	{
+-		entry = ExportTable[entry.ObjOuter - 1];
+-		objname = NameTable[entry.ObjName].Name.ToString() + '.' + objname;
++		entry = &ExportTable[entry->ObjOuter - 1];
++		objname = NameTable[entry->ObjName].Name.ToString() + '.' + objname;
+ 	}
+ 
+ 	objname = Name.ToString() + '.' + objname;
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/UObject.cpp b/src/SurrealEngine/SurrealEngine/Packages/Core/UObject.cpp
+index 929d388..ef146a8 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Core/UObject.cpp
++++ b/src/SurrealEngine/SurrealEngine/Packages/Core/UObject.cpp
+@@ -404,9 +404,14 @@ bool UObject::IsEventEnabled(EventName name) const
+ 		}
+ 
+ 		// Maybe the class has a function for our probe?
+-		if ((Class->ProbeMask & (1ULL << nameIndex)) != 0)
++		// Parent classes count too: monsters inherit SeePlayer and HearNoise (upstream a15cba6).
++		for (UClass* curClass = Class; curClass; curClass = static_cast<UClass*>(curClass->BaseStruct))
+ 		{
+-			foundProbe = true;
++			if ((curClass->ProbeMask & (1ULL << nameIndex)) != 0)
++			{
++				foundProbe = true;
++				break;
++			}
+ 		}
+ 
+ 		if (!foundProbe)
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/Pawn/UPawn_Tick.cpp b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/Pawn/UPawn_Tick.cpp
+index 48026a4..bfbeddc 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/Pawn/UPawn_Tick.cpp
++++ b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/Pawn/UPawn_Tick.cpp
+@@ -10,7 +10,7 @@
+ 
+ void UPawn::Tick(float elapsed)
+ {
+-	MoveTimer() -= elapsed;
++	MoveTimer() = std::max(MoveTimer() - elapsed, 0.0f);
+ 
+ 	if (StateFrame)
+ 	{
+@@ -162,7 +162,9 @@ void UPawn::Tick(float elapsed)
+ 			//if the pawn already has an enemy, update its tracking data
+ 			if (Enemy())
+ 			{
+-				if (CanSee(Enemy()))
++				// Line of sight only. With CanSee a monster forgot its enemy whenever it faced
++				// another way, for example while strafing or following a path.
++				if (LineOfSightTo(Enemy(), false))
+ 				{
+ 					LastSeenPos() = Enemy()->Location();
+ 					LastSeeingPos() = Location();
+@@ -232,12 +234,12 @@ bool UPawn::TickRotateTo(const vec3& target)
+ 	}
+ 
+ 	int doneAngle = 2000;
+-	return (std::abs(DesiredRotation().Yaw - (Rotation().Yaw & 0xffff)) < doneAngle) || (std::abs(DesiredRotation().Yaw - (Rotation().Yaw & 0xffff)) > 0xffff - doneAngle);
++	return (std::abs((DesiredRotation().Yaw & 0xffff) - (Rotation().Yaw & 0xffff)) < doneAngle) || (std::abs((DesiredRotation().Yaw & 0xffff) - (Rotation().Yaw & 0xffff)) > 0xffff - doneAngle);
+ }
+ 
+ bool UPawn::TickMoveTo(const vec3& target)
+ {
+-	if (MoveTimer() < 0.0f)
++	if (MoveTimer() <= 0.0f)
+ 		return true;
+ 
+ 	if (Physics() == PHYS_Walking)
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h
+index e214ff8..39a5321 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h
++++ b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h
+@@ -575,6 +575,7 @@ public:
+ 	struct
+ 	{
+ 		bool NeedsUpdate = true;
++		int Frame = 0;
+ 		vec3 Location = vec3(0.0f);
+ 		Array<UActor*> List;
+ 	} TouchingLights;
+diff --git a/src/SurrealEngine/SurrealEngine/Render/BspClipper.cpp b/src/SurrealEngine/SurrealEngine/Render/BspClipper.cpp
+index 11f3ef2..540aea9 100644
+--- a/src/SurrealEngine/SurrealEngine/Render/BspClipper.cpp
++++ b/src/SurrealEngine/SurrealEngine/Render/BspClipper.cpp
+@@ -16,10 +16,11 @@ BspClipper::~BspClipper()
+ {
+ }
+ 
+-void BspClipper::Setup(const mat4& world_to_projection, const Array<PortalSpan>& portalSpans, const vec4& portalPlane)
++void BspClipper::Setup(const mat4& vertex_to_projection, const mat4& vertex_to_portal_plane, const Array<PortalSpan>& portalSpans, const vec4& portalPlane)
+ {
+-	WorldToProjection = world_to_projection;
+-	FrustumClip = FrustumPlanes(world_to_projection);
++	VertexToProjection = vertex_to_projection;
++	VertexToPortalPlane = vertex_to_portal_plane;
++	FrustumClip = FrustumPlanes(VertexToProjection);
+ 	PortalPlane = portalPlane;
+ 
+ 	ClipSpan left = { (int16_t)-0x8000, 0 };
+@@ -71,14 +72,14 @@ bool BspClipper::CheckSurface(const vec3* vertices, uint32_t count, bool solid)
+ 	ShadedVertex* triverts[3] = { &buffer[0], &buffer[1], &buffer[2] };
+ 
+ 	bool result = false;
+-	triverts[0]->position = WorldToProjection * vec4(vertices[0], 1.0f);
+-	triverts[0]->clipDistance = dot(PortalPlane, vec4(vertices[0], 1.0f));
+-	triverts[1]->position = WorldToProjection * vec4(vertices[1], 1.0f);
+-	triverts[1]->clipDistance = dot(PortalPlane, vec4(vertices[1], 1.0f));
++	triverts[0]->position = VertexToProjection * vec4(vertices[0], 1.0f);
++	triverts[0]->clipDistance = dot(PortalPlane, VertexToPortalPlane * vec4(vertices[0], 1.0f));
++	triverts[1]->position = VertexToProjection * vec4(vertices[1], 1.0f);
++	triverts[1]->clipDistance = dot(PortalPlane, VertexToPortalPlane * vec4(vertices[1], 1.0f));
+ 	for (uint32_t i = 2; i < count; i++)
+ 	{
+-		triverts[2]->position = WorldToProjection * vec4(vertices[i], 1.0f);
+-		triverts[2]->clipDistance = dot(PortalPlane, vec4(vertices[i], 1.0f));
++		triverts[2]->position = VertexToProjection * vec4(vertices[i], 1.0f);
++		triverts[2]->clipDistance = dot(PortalPlane, VertexToPortalPlane * vec4(vertices[i], 1.0f));
+ 		result |= DrawTriangle(triverts, solid, false);
+ 		std::swap(triverts[1], triverts[2]);
+ 	}
+@@ -87,6 +88,10 @@ bool BspClipper::CheckSurface(const vec3* vertices, uint32_t count, bool solid)
+ 
+ bool BspClipper::IsAABBVisible(const BBox& bbox)
+ {
++	// Check if its on the wrong side of the portal plane
++	if (FrustumPlanes::planeAABB(PortalPlane, bbox) == IntersectionTestResult::outside)
++		return false;
++
+ 	// First quickly check if we can rule it out using the frustum planes
+ 	int bits = FrustumClip.testIntersecting(bbox);
+ 	if (bits == -1) // outside
+@@ -100,14 +105,14 @@ bool BspClipper::IsAABBVisible(const BBox& bbox)
+ 	// Vertices of the AABB
+ 	vec4 verts[8] =
+ 	{
+-		WorldToProjection * vec4(bbox.min.x, bbox.min.y, bbox.min.z, 1.0f),
+-		WorldToProjection * vec4(bbox.max.x, bbox.min.y, bbox.min.z, 1.0f),
+-		WorldToProjection * vec4(bbox.min.x, bbox.max.y, bbox.min.z, 1.0f),
+-		WorldToProjection * vec4(bbox.max.x, bbox.max.y, bbox.min.z, 1.0f),
+-		WorldToProjection * vec4(bbox.min.x, bbox.min.y, bbox.max.z, 1.0f),
+-		WorldToProjection * vec4(bbox.max.x, bbox.min.y, bbox.max.z, 1.0f),
+-		WorldToProjection * vec4(bbox.min.x, bbox.max.y, bbox.max.z, 1.0f),
+-		WorldToProjection * vec4(bbox.max.x, bbox.max.y, bbox.max.z, 1.0f)
++		VertexToProjection* vec4(bbox.min.x, bbox.min.y, bbox.min.z, 1.0f),
++		VertexToProjection * vec4(bbox.max.x, bbox.min.y, bbox.min.z, 1.0f),
++		VertexToProjection * vec4(bbox.min.x, bbox.max.y, bbox.min.z, 1.0f),
++		VertexToProjection * vec4(bbox.max.x, bbox.max.y, bbox.min.z, 1.0f),
++		VertexToProjection * vec4(bbox.min.x, bbox.min.y, bbox.max.z, 1.0f),
++		VertexToProjection * vec4(bbox.max.x, bbox.min.y, bbox.max.z, 1.0f),
++		VertexToProjection * vec4(bbox.min.x, bbox.max.y, bbox.max.z, 1.0f),
++		VertexToProjection * vec4(bbox.max.x, bbox.max.y, bbox.max.z, 1.0f)
+ 	};
+ 
+ 	float viewport_x = 0.0f;
+diff --git a/src/SurrealEngine/SurrealEngine/Render/BspClipper.h b/src/SurrealEngine/SurrealEngine/Render/BspClipper.h
+index 84bfb77..b4eae9a 100644
+--- a/src/SurrealEngine/SurrealEngine/Render/BspClipper.h
++++ b/src/SurrealEngine/SurrealEngine/Render/BspClipper.h
+@@ -26,7 +26,7 @@ public:
+ 	BspClipper();
+ 	~BspClipper();
+ 
+-	void Setup(const mat4& world_to_projection, const Array<PortalSpan>& portalSpans, const vec4& portalPlane);
++	void Setup(const mat4& vertex_to_projection, const mat4& vertex_to_portal_plane, const Array<PortalSpan>& portalSpans, const vec4& portalPlane);
+ 
+ 	bool CheckSurface(const vec3* vertices, uint32_t count, bool solid);
+ 	bool IsAABBVisible(const BBox& bbox);
+@@ -61,7 +61,8 @@ private:
+ 
+ 	Array<Array<ClipSpan>> Viewport;
+ 	FrustumPlanes FrustumClip;
+-	mat4 WorldToProjection;
++	mat4 VertexToProjection;
++	mat4 VertexToPortalPlane;
+ 	vec4 PortalPlane = vec4(0.0f);
+ 
+ 	Array<PortalSpan> VisibleSpans;
+diff --git a/src/SurrealEngine/SurrealEngine/Render/VisibleFrame.cpp b/src/SurrealEngine/SurrealEngine/Render/VisibleFrame.cpp
+index 5c7a915..0ab5b47 100644
+--- a/src/SurrealEngine/SurrealEngine/Render/VisibleFrame.cpp
++++ b/src/SurrealEngine/SurrealEngine/Render/VisibleFrame.cpp
+@@ -2,6 +2,7 @@
+ #include "Precomp.h"
+ #include "VisibleFrame.h"
+ #include "VisibleCorona.h"
++#include "VisibleShadow.h"
+ #include "RenderSubsystem.h"
+ #include "RenderDevice/RenderDevice.h"
+ #include "Packages/Engine/UViewport.h"
+@@ -20,12 +21,12 @@ void VisibleFrame::Process(const vec3& location, const mat4& worldToView, const
+ 	MirrorFlag = mirrorFlag;
+ 	PortalDepth = portalDepth;
+ 
+-	SetupSceneFrame(worldToView);
++	SetupSceneFrame(worldToView, portalPlane);
+ 
+ 	Clipper.numDrawSpans = 0;
+ 	Clipper.numSurfs = 0;
+ 	Clipper.numTris = 0;
+-	Clipper.Setup(Frame.Projection * Frame.WorldToView * Frame.ObjectToWorld, portalSpans, portalPlane);
++	Clipper.Setup(Frame.Projection * Frame.WorldToView * Frame.ObjectToWorld, Frame.ObjectToWorld, portalSpans, portalPlane);
+ 
+ 	ViewLocation = vec4(location, 1.0f);
+ 	ViewZone = FindZoneAt(location);
+@@ -41,7 +42,7 @@ void VisibleFrame::Process(const vec3& location, const mat4& worldToView, const
+ 	ProcessNode(&engine->Level->Model->Nodes[0]);
+ }
+ 
+-void VisibleFrame::SetupSceneFrame(const mat4& worldToView)
++void VisibleFrame::SetupSceneFrame(const mat4& worldToView, const vec4& portalPlane)
+ {
+ 	Frame.XB = engine->viewport->ViewportX();
+ 	Frame.YB = engine->viewport->ViewportY();
+@@ -98,6 +99,11 @@ void VisibleFrame::SetupSceneFrame(const mat4& worldToView)
+ 	float RFX2 = 2.0f * RProjZ / Frame.FX;
+ 	float RFY2 = 2.0f * RProjZ * Aspect / Frame.FY;
+ 	Frame.Projection = mat4::frustum(-RProjZ, RProjZ, -Aspect * RProjZ, Aspect * RProjZ, 1.0f, 32768.0f, handedness::left, clipzrange::zero_positive_w);
++
++	// Convert plane
++	vec3 pointOnPlane = (worldToView * vec4(portalPlane.xyz() * -portalPlane.w, 1.0f)).xyz();
++	vec3 planeNormal = mat3(worldToView) * portalPlane.xyz();
++	Frame.PortalClip = vec4(planeNormal, -dot(planeNormal, pointOnPlane));
+ }
+ 
+ void VisibleFrame::ProcessNode(BspNode* node)
+@@ -269,7 +275,7 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
+ 			Array<PortalSpan> spans = Clipper.CheckPortal(points, numverts);
+ 			if (!spans.empty())
+ 			{
+-				for (auto& p : Portals)
++				/*for (auto& p : Portals)
+ 				{
+ 					if (!p.WarpZone && !p.SkyZone) // To do: how do we best merge mirrors using the same plane?
+ 					{
+@@ -277,7 +283,7 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
+ 						p.Spans.insert(p.Spans.end(), spans.begin(), spans.end());
+ 						return;
+ 					}
+-				}
++				}*/
+ 
+ 				VisiblePortal portal;
+ 				portal.Nodes.push_back(info);
+@@ -409,8 +415,19 @@ void VisibleFrame::DrawOpaqueNodes()
+ void VisibleFrame::DrawOpaqueActors()
+ {
+ 	Device->SetSceneNode(&Frame);
++
++	// Skies, mirrors and portals do without shadows; the recording is shared by all frames.
++	const bool shadows = PortalDepth == 0 && Device->ModelShadows;
++	VisibleShadow::BeginFrame();
+ 	for (VisibleActor& actor : Actors)
++	{
++		if (shadows && actor.Type == DT_Mesh)
++			VisibleShadow::BeginActor(this, actor.Actor);
+ 		actor.DrawOpaque(this);
++		VisibleShadow::EndActor();
++	}
++	if (shadows)
++		VisibleShadow::Draw(this);
+ }
+ 
+ void VisibleFrame::DrawTranslucent()
+@@ -475,13 +492,18 @@ void VisibleFrame::DrawPortals()
+ 			UModel* model = engine->Level->Model;
+ 			const BspSurface& surface = model->Surfaces[portal.Nodes.front().Node->Surf];
+ 			vec3 v = model->Points[surface.pBase];
+-			vec3 n = model->Vectors[surface.vNormal];
++			vec3 n = normalize(model->Vectors[surface.vNormal]);
++
++			vec4 mirrorPlane(n, -dot(v, n));
++			vec3 mirrorOffset = mirrorPlane.xyz() * mirrorPlane.w;
+ 			mat4 mirrorRotation = mat4::mirror(n);
+-			mat4 mirrorToView = Frame.WorldToView * mat4::translate(v) * mirrorRotation * mat4::translate(-v);
+-			vec4 portalPlane(n, -dot(v, n));
++			mat4 mirrorToView = Frame.WorldToView * mat4::translate(-mirrorOffset) * mirrorRotation * mat4::translate(mirrorOffset);
++
++			float distanceToPlane = dot(mirrorPlane, ViewLocation);
++			vec3 mirrorViewLocation = ViewLocation.xyz() - 2.0f * distanceToPlane * n;
+ 
+ 			VisibleFrame mirrorframe;
+-			mirrorframe.Process(ViewLocation.xyz(), mirrorToView, ViewRotation * Coords::FromMatrix(mirrorRotation).Inverse(), !MirrorFlag, PortalDepth + 1, portal.Spans, portalPlane);
++			mirrorframe.Process(mirrorViewLocation, mirrorToView, ViewRotation * Coords::FromMatrix(mirrorRotation).Inverse(), !MirrorFlag, PortalDepth + 1, portal.Spans, mirrorPlane);
+ 			Device->SetSceneNode(&mirrorframe.Frame);
+ 			mirrorframe.Draw();
+ 		}
+diff --git a/src/SurrealEngine/SurrealEngine/Render/VisibleFrame.h b/src/SurrealEngine/SurrealEngine/Render/VisibleFrame.h
+index 0b5e36b..395f2d2 100644
+--- a/src/SurrealEngine/SurrealEngine/Render/VisibleFrame.h
++++ b/src/SurrealEngine/SurrealEngine/Render/VisibleFrame.h
+@@ -35,7 +35,7 @@ public:
+ 	Array<VisiblePortal> Portals;
+ 
+ private:
+-	void SetupSceneFrame(const mat4& worldToView);
++	void SetupSceneFrame(const mat4& worldToView, const vec4& portalPlane);
+ 	void ProcessNode(BspNode* node);
+ 	void ProcessNodeSurface(BspNode* node, bool front);
+ 	void SortTranslucent();
+diff --git a/src/SurrealEngine/SurrealEngine/Render/VisibleMesh.cpp b/src/SurrealEngine/SurrealEngine/Render/VisibleMesh.cpp
+index 47b4c1f..6d9f150 100644
+--- a/src/SurrealEngine/SurrealEngine/Render/VisibleMesh.cpp
++++ b/src/SurrealEngine/SurrealEngine/Render/VisibleMesh.cpp
+@@ -11,6 +11,7 @@
+ #include "Packages/Engine/Actors/Info/ULevelInfo.h"
+ #include "Packages/Engine/Actors/NavigationPoint/UNavigationPoint.h"
+ #include "Packages/Engine/Resources/Mesh/USkeletalMesh.h"
++#include "VisibleShadow.h"
+ #include "Packages/Engine/Resources/Level/UModel.h"
+ 
+ static void SetActorPackLighting(VisibleFrame* frame, const VertexLight& vertexLight)
+@@ -161,7 +162,7 @@ bool VisibleMesh::DrawMesh(VisibleFrame* frame, UActor* actor, UActor* lightLoca
+ 	UZoneInfo* zoneActor = engine->GetZoneActor(actor->Region().ZoneNumber);
+ 
+ 	VertexLight vertexLight;
+-	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor, vec4((ObjectToWorld * (mesh->BoundingSphere.xyz(), 1.0f)).xyz(), mesh->BoundingSphere.z * scale));
++	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor, vec4((ObjectToWorld * vec4(mesh->BoundingSphere.xyz(), 1.0f)).xyz(), mesh->BoundingSphere.w * scale));
+ 
+ 	GouraudVertex vertices[3];
+ 	for (const MeshTri& tri : mesh->Tris)
+@@ -247,6 +248,7 @@ bool VisibleMesh::DrawMesh(VisibleFrame* frame, UActor* actor, UActor* lightLoca
+ 
+ 		renderflags |= PF_RenderFog;
+ 
++		VisibleShadow::AddTriangle(vertices[0].Point, vertices[1].Point, vertices[2].Point);
+ 		SetActorPackLighting(frame, vertexLight);
+ 		frame->Device->DrawGouraudPolygon(texinfo, vertices, 3, renderflags);
+ 	}
+@@ -470,7 +472,7 @@ bool VisibleMesh::DrawLodMeshFace(VisibleFrame* frame, UActor* actor, UActor* li
+ 	UZoneInfo* zoneActor = engine->GetZoneActor(actor->Region().ZoneNumber);
+ 
+ 	VertexLight vertexLight;
+-	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor, vec4((ObjectToWorld * (mesh->BoundingSphere.xyz(), 1.0f)).xyz(), mesh->BoundingSphere.z * scale));
++	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor, vec4((ObjectToWorld * vec4(mesh->BoundingSphere.xyz(), 1.0f)).xyz(), mesh->BoundingSphere.w * scale));
+ 
+ 	bool needTranslucentPass = false;
+ 
+@@ -568,6 +570,7 @@ bool VisibleMesh::DrawLodMeshFace(VisibleFrame* frame, UActor* actor, UActor* li
+ 
+ 		renderflags |= PF_RenderFog;
+ 
++		VisibleShadow::AddTriangle(vertices[0].Point, vertices[1].Point, vertices[2].Point);
+ 		SetActorPackLighting(frame, vertexLight);
+ 		frame->Device->DrawGouraudPolygon(texinfo, vertices, 3, renderflags);
+ 	}
+@@ -700,7 +703,7 @@ bool VisibleMesh::DrawMeshDX(VisibleFrame* frame, UActor* actor, UActor* lightLo
+ 	UZoneInfo* zoneActor = engine->GetZoneActor(actor->Region().ZoneNumber);
+ 
+ 	VertexLight vertexLight;
+-	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor, vec4((ObjectToWorld * (mesh->BoundingSphere.xyz(), 1.0f)).xyz(), mesh->BoundingSphere.z * scale));
++	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor, vec4((ObjectToWorld * vec4(mesh->BoundingSphere.xyz(), 1.0f)).xyz(), mesh->BoundingSphere.w * scale));
+ 
+ 	GouraudVertex vertices[3];
+ 	for (const MeshTri& tri : mesh->Tris)
+@@ -809,6 +812,7 @@ bool VisibleMesh::DrawMeshDX(VisibleFrame* frame, UActor* actor, UActor* lightLo
+ 
+ 		renderflags |= PF_RenderFog;
+ 
++		VisibleShadow::AddTriangle(vertices[0].Point, vertices[1].Point, vertices[2].Point);
+ 		SetActorPackLighting(frame, vertexLight);
+ 		frame->Device->DrawGouraudPolygon(texinfo, vertices, 3, renderflags);
+ 	}
+@@ -945,7 +949,7 @@ bool VisibleMesh::DrawLodMeshFaceDX(VisibleFrame* frame, UActor* actor, UActor*
+ 	UZoneInfo* zoneActor = engine->GetZoneActor(actor->Region().ZoneNumber);
+ 
+ 	VertexLight vertexLight;
+-	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor, vec4((ObjectToWorld * (mesh->BoundingSphere.xyz(), 1.0f)).xyz(), mesh->BoundingSphere.z * scale));
++	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor, vec4((ObjectToWorld * vec4(mesh->BoundingSphere.xyz(), 1.0f)).xyz(), mesh->BoundingSphere.w * scale));
+ 
+ 	bool needTranslucentPass = false;
+ 
+@@ -1082,6 +1086,7 @@ bool VisibleMesh::DrawLodMeshFaceDX(VisibleFrame* frame, UActor* actor, UActor*
+ 
+ 		renderflags |= PF_RenderFog;
+ 
++		VisibleShadow::AddTriangle(vertices[0].Point, vertices[1].Point, vertices[2].Point);
+ 		SetActorPackLighting(frame, vertexLight);
+ 		frame->Device->DrawGouraudPolygon(texinfo, vertices, 3, renderflags);
+ 	}
+diff --git a/src/SurrealEngine/SurrealEngine/Render/VisibleShadow.cpp b/src/SurrealEngine/SurrealEngine/Render/VisibleShadow.cpp
+new file mode 100644
+index 0000000..da592d4
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/Render/VisibleShadow.cpp
+@@ -0,0 +1,382 @@
++
++#include "Precomp.h"
++#include "VisibleShadow.h"
++#include "VisibleFrame.h"
++#include "RenderDevice/RenderDevice.h"
++#include "Collision/TopLevel/CollisionSystem.h"
++#include "Collision/TopLevel/CollisionHit.h"
++#include "Packages/Engine/Actors/UActor.h"
++#include "Packages/Engine/Actors/Pawn/UPawn.h"
++#include "Packages/Engine/Resources/Level/ULevel.h"
++#include "Packages/Engine/Resources/Level/UModel.h"
++#include "Packages/Engine/Resources/Textures/UTexture.h"
++#include "Engine.h"
++#include <map>
++#include <memory>
++
++bool VisibleShadow::Recording = false;
++std::vector<vec3> VisibleShadow::Points;
++std::vector<VisibleShadow::Caster> VisibleShadow::Casters;
++
++namespace
++{
++	enum { MapSize = 96, MapBorder = 10, MaxShadows = 24 };
++	const float MaxViewDistance = 2500.0f;
++	const float MaxDrop = 450.0f;
++	// Modulated blending doubles, and the scene shader darkens textures slightly; this byte value
++	// comes out of both as "leave the floor as it is".
++	const float Neutral = 129.0f;
++
++	struct ShadowMap
++	{
++		UnrealMipmap Mip;
++	};
++	std::unique_ptr<ShadowMap> Maps[MaxShadows];
++
++	// Light direction and darkness glide to their new values, so walking from one lamp to the
++	// next turns the shadow instead of snapping it.
++	struct Smoothed
++	{
++		vec3 Direction;
++		float Strength;
++		int LastFrame;
++	};
++	std::map<UActor*, Smoothed> History;
++	int FrameNumber = 0;
++
++	struct Projection
++	{
++		vec3 Center, Direction, Right, Up;
++		float Extent;	// half the width covered by the texture's inner part
++		float FloorDistance;
++	};
++
++	Smoothed FindLight(UActor* actor)
++	{
++		// A weak light from above keeps things grounded where no lamp reaches.
++		vec3 sum(0.0f, 0.0f, -0.2f);
++		float total = 0.0f;
++		for (UActor* light : actor->TouchingLights.List)
++		{
++			if (!light || light->bDeleteMe() || light->LightType() == LT_None)
++				continue;
++			const float radius = light->WorldLightRadius();
++			const vec3 toActor = actor->Location() - light->Location();
++			const float distSqr = dot(toActor, toActor);
++			if (radius <= 0.0f || distSqr < 1.0f || distSqr >= radius * radius)
++				continue;
++			const float weight = light->LightBrightness() / 255.0f * VertexLight::LightDistanceFalloff(distSqr / (radius * radius));
++			sum += toActor * (weight / std::sqrt(distSqr));
++			total += weight;
++		}
++
++		Smoothed result;
++		const float length = std::sqrt(dot(sum, sum));
++		// Many lamps around the actor cancel out and leave a fainter shadow, as they would.
++		const float agreement = std::min(length / (total + 0.2f), 1.0f);
++		result.Direction = length > 0.001f ? sum * (1.0f / length) : vec3(0.0f, 0.0f, -1.0f);
++		result.Strength = (0.3f + 0.3f * std::min(total, 1.0f)) * (0.55f + 0.45f * agreement);
++
++		// Low lamps would stretch the shadow across the room: keep it within 45 degrees.
++		if (result.Direction.z > -0.72f)
++		{
++			const float flat = std::sqrt(result.Direction.x * result.Direction.x + result.Direction.y * result.Direction.y);
++			const float scale = flat > 0.001f ? 0.694f / flat : 0.0f;
++			result.Direction = normalize(vec3(result.Direction.x * scale, result.Direction.y * scale, -0.72f));
++		}
++		result.LastFrame = FrameNumber;
++
++		auto it = History.find(actor);
++		if (it != History.end() && FrameNumber - it->second.LastFrame < 10)
++		{
++			result.Direction = normalize(mix(it->second.Direction, result.Direction, 0.08f));
++			result.Strength = mix(it->second.Strength, result.Strength, 0.08f);
++		}
++		History[actor] = result;
++		return result;
++	}
++
++	// Fills the triangles into a coverage map and blurs it.
++	void Rasterize(ShadowMap& map, const Projection& proj, const vec3* points, size_t count, float strength)
++	{
++		static float cover[MapSize * MapSize], temp[MapSize * MapSize];
++		std::fill(cover, cover + MapSize * MapSize, 0.0f);
++
++		const float half = MapSize * 0.5f;
++		const float scale = (half - MapBorder) / proj.Extent;
++		for (size_t i = 0; i + 2 < count; i += 3)
++		{
++			float x[3], y[3];
++			for (int j = 0; j < 3; j++)
++			{
++				const vec3 d = points[i + j] - proj.Center;
++				x[j] = dot(d, proj.Right) * scale + half;
++				y[j] = dot(d, proj.Up) * scale + half;
++			}
++			float area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
++			if (!(std::abs(area) > 0.0001f))
++				continue;
++			if (area < 0.0f)
++			{
++				std::swap(x[1], x[2]);
++				std::swap(y[1], y[2]);
++			}
++			const int x0 = std::max((int)std::floor(std::min({ x[0], x[1], x[2] })), 1);
++			const int x1 = std::min((int)std::ceil(std::max({ x[0], x[1], x[2] })), (int)MapSize - 2);
++			const int y0 = std::max((int)std::floor(std::min({ y[0], y[1], y[2] })), 1);
++			const int y1 = std::min((int)std::ceil(std::max({ y[0], y[1], y[2] })), (int)MapSize - 2);
++			for (int py = y0; py <= y1; py++)
++			{
++				for (int px = x0; px <= x1; px++)
++				{
++					const float cx = px + 0.5f, cy = py + 0.5f;
++					bool inside = true;
++					for (int e = 0; e < 3 && inside; e++)
++					{
++						const int n = (e + 1) % 3;
++						// Half a texel of slack, so thin limbs do not break up.
++						const float ex = x[n] - x[e], ey = y[n] - y[e];
++						inside = ex * (cy - y[e]) - ey * (cx - x[e]) >= -0.5f * (std::abs(ex) + std::abs(ey));
++					}
++					if (inside)
++						cover[py * MapSize + px] = 1.0f;
++				}
++			}
++		}
++
++		// Softer the further the actor is above the floor.
++		const int radius = std::min(1 + (int)(proj.FloorDistance / 120.0f), 4);
++		for (int pass = 0; pass < 2; pass++)
++		{
++			for (int axis = 0; axis < 2; axis++)
++			{
++				const int step = axis == 0 ? 1 : MapSize;
++				for (int py = 0; py < MapSize; py++)
++				{
++					for (int px = 0; px < MapSize; px++)
++					{
++						const int along = axis == 0 ? px : py;
++						float sum = 0.0f;
++						for (int k = std::max(-radius, -along); k <= std::min(radius, MapSize - 1 - along); k++)
++							sum += cover[py * MapSize + px + k * step];
++						temp[py * MapSize + px] = sum / (radius * 2 + 1);
++					}
++				}
++				std::copy(temp, temp + MapSize * MapSize, cover);
++			}
++		}
++
++		uint8_t* dest = map.Mip.Data.data();
++		for (int py = 0; py < MapSize; py++)
++		{
++			for (int px = 0; px < MapSize; px++, dest += 4)
++			{
++				const bool edge = px == 0 || py == 0 || px == MapSize - 1 || py == MapSize - 1;
++				const float shade = edge ? 0.0f : cover[py * MapSize + px] * strength;
++				dest[0] = dest[1] = dest[2] = (uint8_t)(Neutral * (1.0f - shade) + 0.5f);
++				dest[3] = 255;
++			}
++		}
++	}
++
++	// Keeps the part of a convex polygon where dot(axis, p - center) * sign <= limit.
++	int Clip(const vec3* in, int count, vec3* out, const vec3& center, const vec3& axis, float sign, float limit)
++	{
++		int result = 0;
++		for (int i = 0; i < count; i++)
++		{
++			const vec3& a = in[i];
++			const vec3& b = in[(i + 1) % count];
++			const float da = limit - dot(axis, a - center) * sign;
++			const float db = limit - dot(axis, b - center) * sign;
++			if (da >= 0.0f)
++				out[result++] = a;
++			if ((da > 0.0f && db < 0.0f) || (da < 0.0f && db > 0.0f))
++				out[result++] = mix(a, b, da / (da - db));
++		}
++		return result;
++	}
++
++	void DrawOnNode(VisibleFrame* frame, UModel* model, BspNode& node, const Projection& proj, TextureInfo& texture)
++	{
++		if (node.NumVertices < 3 || node.NumVertices > 64 || node.Surf < 0)
++			return;
++		const uint32_t skip = PF_Invisible | PF_FakeBackdrop | PF_Translucent | PF_Modulated | PF_Portal | PF_Mirrored;
++		const BspSurface& surface = model->Surfaces[node.Surf];
++		uint32_t flags = surface.PolyFlags;
++		if (surface.Material)
++			flags |= surface.Material->PolyFlags();
++		if (flags & skip)
++			return;
++
++		// Only surfaces facing the light, near the floor the actor stands over. Without the
++		// distance check the shadow would also land in the room below.
++		const vec3 normal(node.PlaneX, node.PlaneY, node.PlaneZ);
++		const float facing = dot(normal, proj.Direction);
++		if (facing > -0.25f)
++			return;
++		const float along = (node.PlaneW - dot(normal, proj.Center)) / facing;
++		if (along < 0.0f || along > proj.FloorDistance + 80.0f)
++			return;
++
++		vec3 a[80], b[80];
++		int count = node.NumVertices;
++		const BspVert* verts = &model->Vertices[node.VertPool];
++		for (int i = 0; i < count; i++)
++			a[i] = model->Points[verts[i].Vertex];
++
++		const float reach = proj.Extent * (MapSize * 0.5f - 1.0f) / (MapSize * 0.5f - MapBorder);
++		count = Clip(a, count, b, proj.Center, proj.Right, 1.0f, reach);
++		count = Clip(b, count, a, proj.Center, proj.Right, -1.0f, reach);
++		count = Clip(a, count, b, proj.Center, proj.Up, 1.0f, reach);
++		count = Clip(b, count, a, proj.Center, proj.Up, -1.0f, reach);
++		if (count < 3)
++			return;
++
++		const float half = MapSize * 0.5f;
++		const float scale = (half - MapBorder) / proj.Extent;
++		const vec3 eye = frame->ViewLocation.xyz();
++		GouraudVertex vertices[80];
++		for (int i = 0; i < count; i++)
++		{
++			const vec3 d = a[i] - proj.Center;
++			// Pulled slightly towards the eye, which wins the depth test without moving on screen.
++			vertices[i].Point = eye + (a[i] - eye) * 0.996f;
++			vertices[i].Light = vec3(1.0f);
++			vertices[i].Normal = normal;
++			vertices[i].UV = vec2(dot(d, proj.Right) * scale + half, dot(d, proj.Up) * scale + half);
++			vertices[i].Fog = vec4(0.0f);
++		}
++		frame->Device->DrawGouraudPolygon(texture, vertices, count, PF_Modulated);
++	}
++
++	void DrawOnLevel(VisibleFrame* frame, UModel* model, int index, const vec3& center, float radius, const Projection& proj, TextureInfo& texture)
++	{
++		while (index >= 0)
++		{
++			BspNode& node = model->Nodes[index];
++			const float side = node.PlaneX * center.x + node.PlaneY * center.y + node.PlaneZ * center.z - node.PlaneW;
++			if (std::abs(side) < radius)
++			{
++				for (int same = index; same >= 0; same = model->Nodes[same].Plane)
++					DrawOnNode(frame, model, model->Nodes[same], proj, texture);
++				DrawOnLevel(frame, model, node.Front, center, radius, proj, texture);
++				index = node.Back;
++			}
++			else
++			{
++				index = side > 0.0f ? node.Front : node.Back;
++			}
++		}
++	}
++}
++
++void VisibleShadow::BeginFrame()
++{
++	Points.clear();
++	Casters.clear();
++	Recording = false;
++}
++
++void VisibleShadow::BeginActor(VisibleFrame* frame, UActor* actor)
++{
++	Recording = false;
++	if (!actor || actor->bUnlit() || actor->Region().ZoneNumber == 0)
++		return;
++	if (actor->Style() != STY_Normal && actor->Style() != STY_Masked)
++		return;
++	if (!UObject::TryCast<UPawn>(actor) && !actor->IsA("Decoration") && !actor->IsA("Inventory"))
++		return;
++	const vec3 v = actor->Location() - frame->ViewLocation.xyz();
++	const float distSqr = dot(v, v);
++	if (distSqr > MaxViewDistance * MaxViewDistance)
++		return;
++	Casters.push_back({ actor, Points.size(), 0, distSqr });
++	Recording = true;
++}
++
++void VisibleShadow::EndActor()
++{
++	if (!Recording)
++		return;
++	Recording = false;
++	Casters.back().Count = Points.size() - Casters.back().Start;
++	if (Casters.back().Count == 0)
++		Casters.pop_back();
++}
++
++void VisibleShadow::Draw(VisibleFrame* frame)
++{
++	UModel* model = engine->Level->Model;
++	if (Casters.empty() || !model || model->Nodes.empty())
++		return;
++
++	FrameNumber++;
++	if (History.size() > 512)
++		History.clear();
++
++	std::sort(Casters.begin(), Casters.end(), [](const Caster& a, const Caster& b) { return a.DistSqr < b.DistSqr; });
++
++	int used = 0;
++	for (const Caster& caster : Casters)
++	{
++		if (used == MaxShadows)
++			break;
++
++		Projection proj;
++		proj.Center = caster.Actor->Location();
++		Smoothed light = FindLight(caster.Actor);
++		proj.Direction = light.Direction;
++
++		float floor = MaxDrop + 1.0f;
++		for (const CollisionHit& hit : engine->Level->Collision.TraceDecal(to_dvec3(proj.Center), 0.0, to_dvec3(proj.Direction), MaxDrop, false))
++			floor = std::min(floor, hit.Fraction);
++		if (floor > MaxDrop)
++			continue;
++		proj.FloorDistance = floor;
++
++		// Fades out with height above the floor and with distance from the player.
++		const float height = std::max(floor - caster.Actor->CollisionHeight() * 1.4f, 0.0f);
++		const float distance = std::sqrt(caster.DistSqr) / MaxViewDistance;
++		const float strength = light.Strength * std::max(1.0f - height / (MaxDrop * 0.8f), 0.0f) * std::min((1.0f - distance) * 4.0f, 1.0f);
++		if (strength < 0.03f)
++			continue;
++
++		proj.Right = normalize(cross(proj.Direction, vec3(0.0f, 1.0f, 0.0f)));
++		proj.Up = cross(proj.Right, proj.Direction);
++
++		const vec3* points = &Points[caster.Start];
++		float extent = 0.0f;
++		for (size_t i = 0; i < caster.Count; i++)
++		{
++			const vec3 d = points[i] - proj.Center;
++			extent = std::max(extent, std::max(std::abs(dot(d, proj.Right)), std::abs(dot(d, proj.Up))));
++		}
++		if (!(extent > 1.0f && extent < 1500.0f))
++			continue;
++		// In steps, so the texture does not rescale with every frame of animation.
++		proj.Extent = std::ceil(extent / 8.0f) * 8.0f;
++
++		std::unique_ptr<ShadowMap>& map = Maps[used++];
++		if (!map)
++		{
++			map = std::make_unique<ShadowMap>();
++			map->Mip.Width = MapSize;
++			map->Mip.Height = MapSize;
++			map->Mip.Data.resize(MapSize * MapSize * 4);
++		}
++		Rasterize(*map, proj, points, caster.Count, strength);
++
++		TextureInfo texture;
++		texture.CacheID = (uint64_t)(ptrdiff_t)map.get() | 7;
++		texture.bRealtimeChanged = true;
++		texture.Format = TextureFormat::BGRA8;
++		texture.USize = MapSize;
++		texture.VSize = MapSize;
++		texture.NumMips = 1;
++		texture.Mips = &map->Mip;
++
++		const vec3 spot = proj.Center + proj.Direction * floor;
++		DrawOnLevel(frame, model, 0, spot, proj.Extent * 1.8f + 80.0f, proj, texture);
++	}
++}
+diff --git a/src/SurrealEngine/SurrealEngine/Render/VisibleShadow.h b/src/SurrealEngine/SurrealEngine/Render/VisibleShadow.h
+new file mode 100644
+index 0000000..89bcd89
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/Render/VisibleShadow.h
+@@ -0,0 +1,42 @@
++#pragma once
++
++#include "Math/vec.h"
++#include <vector>
++
++class UActor;
++class VisibleFrame;
++
++// Soft shadows under characters and items, as the newer Unreal releases have.
++//
++// While an actor is drawn its animated triangles are recorded. Afterwards each recorded shape is
++// flattened along the direction of the light reaching the actor, blurred into a small texture and
++// drawn over the level polygons underneath, clipped to each of them so it follows stairs and slopes
++// and does not hang over ledges.
++class VisibleShadow
++{
++public:
++	static void BeginFrame();
++	static void BeginActor(VisibleFrame* frame, UActor* actor);
++	static void AddTriangle(const vec3& a, const vec3& b, const vec3& c)
++	{
++		if (Recording)
++		{
++			Points.push_back(a);
++			Points.push_back(b);
++			Points.push_back(c);
++		}
++	}
++	static void EndActor();
++	static void Draw(VisibleFrame* frame);
++
++private:
++	struct Caster
++	{
++		UActor* Actor;
++		size_t Start, Count;
++		float DistSqr;
++	};
++	static bool Recording;
++	static std::vector<vec3> Points;
++	static std::vector<Caster> Casters;
++};
+diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11FileResource.cpp b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11FileResource.cpp
+index 9ef6f37..8698dad 100644
+--- a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11FileResource.cpp
++++ b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11FileResource.cpp
+@@ -69,6 +69,7 @@ std::string D3D11FileResource::readAllText(const std::string& filename)
+ 				float3 objPos : PixelObjPos;
+ 				uint hitIndex : PixelHitIndex;
+ 				float nearClipDistance : SV_ClipDistance0;
++				float portalClipDistance : SV_ClipDistance1;
+ 			};
+ 
+ 			cbuffer Uniforms
+@@ -76,6 +77,7 @@ std::string D3D11FileResource::readAllText(const std::string& filename)
+ 				float4x4 ObjectToProjection;
+ 				float4x4 ObjectToView;
+ 				float4 NearClip;
++				float4 PortalClip;
+ 				uint HitIndex;
+ 				uint Padding1, Padding2, Padding3;
+ 			}
+@@ -88,6 +90,7 @@ std::string D3D11FileResource::readAllText(const std::string& filename)
+ 				output.viewNormal = mul((float3x3)ObjectToView, input.Normal);
+ 				output.objPos = input.Position;
+ 				output.nearClipDistance = dot(NearClip, mul(ObjectToView, float4(input.Position, 1.0)));
++				output.portalClipDistance = dot(PortalClip, mul(ObjectToView, float4(input.Position, 1.0)));
+ 				output.flags = input.Flags;
+ 				output.texCoord = input.TexCoord;
+ 				output.texCoord2 = input.TexCoord2;
+diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp
+index db734a1..8079887 100644
+--- a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp
++++ b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp
+@@ -1265,7 +1265,7 @@ void D3D11RenderDevice::CreateSceneSamplers()
+ 		samplerDesc.BorderColor[1] = 1.0f;
+ 		samplerDesc.BorderColor[2] = 1.0f;
+ 		samplerDesc.BorderColor[3] = 1.0f;
+-		samplerDesc.MaxAnisotropy = 8;
++		samplerDesc.MaxAnisotropy = 16;
+ 		samplerDesc.MipLODBias = (float)dummyMipmapCount + LODBias;
+ 		samplerDesc.Filter = filter;
+ 		samplerDesc.AddressU = addressmode;
+@@ -2713,12 +2713,6 @@ void D3D11RenderDevice::DrawComplexSurfaceFaces(const ComplexSurfaceInfo& info)
+ 	vec4 color = info.editorcolor ? *info.editorcolor : vec4(1.0f);
+ 	color = vec4(color.r * WorldDim, color.g * WorldDim, color.b * WorldDim, color.a);
+ 
+-	// Geometry relief first: when it takes the surface it writes every vertex itself, the
+-	// displaced ones included. A refusal - no usable height map, out of budget, too far away -
+-	// falls through to the plain polygon below, so the worst case is flat geometry and never a
+-	// missing surface.
+-		return;
+-
+ 	auto pts = info.facet->Vertices;
+ 	uint32_t vcount = info.facet->VertexCount;
+ 
+@@ -3325,6 +3319,7 @@ void D3D11RenderDevice::EndFlash()
+ 		SceneConstants.ObjectToProjection = mat4::identity();
+ 		SceneConstants.ObjectToView = mat4::identity();
+ 		SceneConstants.NearClip = vec4(0.0f, 0.0f, 0.0f, 0.0f);
++		SceneConstants.PortalClip = vec4(0.0f, 0.0f, 0.0f, 0.0f);
+ 		Context->UpdateSubresource(ScenePass.ConstantBuffer, 0, nullptr, &SceneConstants, 0, 0);
+ 
+ 		SetPipeline(PF_Highlighted, true);
+@@ -3385,6 +3380,7 @@ void D3D11RenderDevice::SetSceneNode(SceneNode* Frame)
+ 
+ 	SceneConstants.ObjectToView = Frame->WorldToView * Frame->ObjectToWorld;
+ 	SceneConstants.NearClip = Frame->NearClip;
++	SceneConstants.PortalClip = Frame->PortalClip;
+ 
+ 	Context->UpdateSubresource(ScenePass.ConstantBuffer, 0, nullptr, &SceneConstants, 0, 0);
+ }
+diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.h b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.h
+index 8034d05..7fd5bb0 100644
+--- a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.h
++++ b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.h
+@@ -37,6 +37,7 @@ struct D3D11ScenePushConstants
+ 	mat4 ObjectToProjection;
+ 	mat4 ObjectToView;
+ 	vec4 NearClip;
++	vec4 PortalClip;
+ 	int HitIndex;
+ 	int Padding1, Padding2, Padding3;
+ };
+diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/OpenGL/GLFileResource.cpp b/src/SurrealEngine/SurrealEngine/RenderDevice/OpenGL/GLFileResource.cpp
+index 067fea7..853ffd9 100644
+--- a/src/SurrealEngine/SurrealEngine/RenderDevice/OpenGL/GLFileResource.cpp
++++ b/src/SurrealEngine/SurrealEngine/RenderDevice/OpenGL/GLFileResource.cpp
+@@ -14,6 +14,7 @@ std::string GLFileResource::readAllText(const std::string& filename)
+ 				mat4 objectToProjection;
+ 				mat4 objectToView;
+ 				vec4 nearClip;
++				vec4 portalClip;
+ 				uint uHitIndex;
+ 				uint padding1, padding2, padding3;
+ 			};
+@@ -37,7 +38,8 @@ std::string GLFileResource::readAllText(const std::string& filename)
+ 			void main()
+ 			{
+ 				gl_Position = objectToProjection * vec4(aPosition, 1.0);
+-				//gl_ClipDistance[0] = dot(nearClip, objectToView * vec4(aPosition, 1.0));
++				gl_ClipDistance[0] = dot(nearClip, objectToView * vec4(aPosition, 1.0));
++				gl_ClipDistance[1] = dot(portalClip, objectToView * vec4(aPosition, 1.0));
+ 				flags = aFlags;
+ 				texCoord = aTexCoord;
+ 				texCoord2 = aTexCoord2;
+diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/OpenGL/GLRenderDevice.cpp b/src/SurrealEngine/SurrealEngine/RenderDevice/OpenGL/GLRenderDevice.cpp
+index 5705441..ab4099d 100644
+--- a/src/SurrealEngine/SurrealEngine/RenderDevice/OpenGL/GLRenderDevice.cpp
++++ b/src/SurrealEngine/SurrealEngine/RenderDevice/OpenGL/GLRenderDevice.cpp
+@@ -2014,6 +2014,7 @@ void GLRenderDevice::EndFlash()
+ 		SceneConstants.ObjectToProjection = mat4::identity();
+ 		SceneConstants.ObjectToView = mat4::identity();
+ 		SceneConstants.NearClip = vec4(0.0f, 0.0f, 0.0f, 0.0f);
++		SceneConstants.PortalClip = vec4(0.0f, 0.0f, 0.0f, 0.0f);
+ 
+ 		SetBufferData(GL_UNIFORM_BUFFER, GL_STREAM_DRAW, ScenePass.ConstantBuffer.get(), &SceneConstants, sizeof(GLScenePushConstants));
+ 
+@@ -2075,6 +2076,7 @@ void GLRenderDevice::SetSceneNode(SceneNode* Frame)
+ 
+ 	SceneConstants.ObjectToView = Frame->WorldToView * Frame->ObjectToWorld;
+ 	SceneConstants.NearClip = Frame->NearClip;
++	SceneConstants.PortalClip = Frame->PortalClip;
+ 
+ 	SetBufferData(GL_UNIFORM_BUFFER, GL_STREAM_DRAW, ScenePass.ConstantBuffer.get(), &SceneConstants, sizeof(GLScenePushConstants));
+ }
+diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/OpenGL/GLRenderDevice.h b/src/SurrealEngine/SurrealEngine/RenderDevice/OpenGL/GLRenderDevice.h
+index 5660b0b..f84a264 100644
+--- a/src/SurrealEngine/SurrealEngine/RenderDevice/OpenGL/GLRenderDevice.h
++++ b/src/SurrealEngine/SurrealEngine/RenderDevice/OpenGL/GLRenderDevice.h
+@@ -31,6 +31,7 @@ struct GLScenePushConstants
+ 	mat4 ObjectToProjection;
+ 	mat4 ObjectToView;
+ 	vec4 NearClip;
++	vec4 PortalClip;
+ 	int HitIndex;
+ 	int Padding1, Padding2, Padding3;
+ };
+diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/RenderDevice.h b/src/SurrealEngine/SurrealEngine/RenderDevice/RenderDevice.h
+index 6e2792f..fc88097 100644
+--- a/src/SurrealEngine/SurrealEngine/RenderDevice/RenderDevice.h
++++ b/src/SurrealEngine/SurrealEngine/RenderDevice/RenderDevice.h
+@@ -28,6 +28,7 @@ struct SceneNode
+ 	mat4 Projection;
+ 
+ 	vec4 NearClip = vec4(0.0f, 0.0f, 1.0f, -1.0f);
++	vec4 PortalClip = vec4(0.0f, 0.0f, 1.0f, -1.0f);
+ 	float Zoom = 1.0f;
+ };
+ 
+@@ -191,6 +192,7 @@ public:
+ 	virtual void SetGlobalIlluminationEnabled(bool enabled) {}	// may rebuild scene buffers
+ 	bool PackGI = false;			// screen-space global illumination over the baked scene
+ 	// The present pass grading: sharpening, the filmic curve and the vignette, as one switch.
++	bool ModelShadows = true;	// soft shadows under characters and items
+ 	bool PostProcess = true;
+ 	float GIStrength = 0.5f;
+ 	bool GILogged = false;
+diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/Vulkan/FileResource.cpp b/src/SurrealEngine/SurrealEngine/RenderDevice/Vulkan/FileResource.cpp
+index ab43bd4..5f040ba 100644
+--- a/src/SurrealEngine/SurrealEngine/RenderDevice/Vulkan/FileResource.cpp
++++ b/src/SurrealEngine/SurrealEngine/RenderDevice/Vulkan/FileResource.cpp
+@@ -14,6 +14,7 @@ std::string FileResource::readAllText(const std::string& filename)
+ 				mat4 objectToProjection;
+ 				mat4 objectToView;
+ 				vec4 nearClip;
++				vec4 portalClip;
+ 				uint uHitIndex;
+ 				uint padding1, padding2, padding3;
+ 			};
+@@ -40,6 +41,7 @@ std::string FileResource::readAllText(const std::string& filename)
+ 			{
+ 				gl_Position = objectToProjection * vec4(aPosition, 1.0);
+ 				gl_ClipDistance[0] = dot(nearClip, objectToView * vec4(aPosition, 1.0));
++				gl_ClipDistance[1] = dot(portalClip, objectToView * vec4(aPosition, 1.0));
+ 				flags = aFlags;
+ 				texCoord = aTexCoord;
+ 				texCoord2 = aTexCoord2;
+diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/Vulkan/ShaderManager.h b/src/SurrealEngine/SurrealEngine/RenderDevice/Vulkan/ShaderManager.h
+index 193e4b5..23570c5 100644
+--- a/src/SurrealEngine/SurrealEngine/RenderDevice/Vulkan/ShaderManager.h
++++ b/src/SurrealEngine/SurrealEngine/RenderDevice/Vulkan/ShaderManager.h
+@@ -22,6 +22,7 @@ struct ScenePushConstants
+ 	mat4 objectToProjection;
+ 	mat4 objectToView;
+ 	vec4 nearClip;
++	vec4 portalClip;
+ 	uint32_t hitIndex;
+ 	uint32_t padding1, padding2, padding3;
+ };
+diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/Vulkan/VulkanRenderDevice.cpp b/src/SurrealEngine/SurrealEngine/RenderDevice/Vulkan/VulkanRenderDevice.cpp
+index 06849f9..f9112e6 100644
+--- a/src/SurrealEngine/SurrealEngine/RenderDevice/Vulkan/VulkanRenderDevice.cpp
++++ b/src/SurrealEngine/SurrealEngine/RenderDevice/Vulkan/VulkanRenderDevice.cpp
+@@ -1059,6 +1059,7 @@ void VulkanRenderDevice::SetSceneNode(SceneNode* Frame)
+ 
+ 	pushconstants.objectToView = Frame->WorldToView * Frame->ObjectToWorld;
+ 	pushconstants.nearClip = Frame->NearClip;
++	pushconstants.portalClip = Frame->PortalClip;
+ }
+ 
+ void VulkanRenderDevice::PrecacheTexture(TextureInfo& Info, uint32_t PolyFlags)
+diff --git a/src/SurrealEngine/SurrealEngine/UnrealURL.cpp b/src/SurrealEngine/SurrealEngine/UnrealURL.cpp
+index 5a62bec..633e932 100644
+--- a/src/SurrealEngine/SurrealEngine/UnrealURL.cpp
++++ b/src/SurrealEngine/SurrealEngine/UnrealURL.cpp
+@@ -43,30 +43,16 @@ UnrealURL::UnrealURL(std::string urlString)
+ 
+ 	Map = urlString.substr(0, mapNamePos);
+ 
+-	if (mapNamePos != std::string::npos)
++	// Each parameter runs from its separator ('/', '#' or '?') to the next one or the end.
++	for (size_t pos = mapNamePos; pos != std::string::npos;)
+ 	{
+-		// We need to parse all options individually
+-		char paramType = urlString[mapNamePos]; // Can be '/', '#' or '?'
+-		std::string allParams = urlString.substr(mapNamePos + 1);
+-
+-		auto nextParamPos = StrTools::find_first_of_any(allParams, "?/#");
+-
+-		do
+-		{
+-			if (paramType == '#' || paramType == '/')
+-				Portal = allParams.substr(0, nextParamPos);
+-			else if (paramType == '?')
+-			{
+-				auto optionStr = allParams.substr(0, nextParamPos);
+-				AddOrReplaceOption(optionStr);
+-			}
+-
+-			if (nextParamPos != std::string::npos)
+-				paramType = allParams[nextParamPos];
+-
+-			allParams = allParams.substr(nextParamPos + 1);
+-			nextParamPos = StrTools::find_first_of_any(allParams, "?/#");
+-		} while (nextParamPos != std::string::npos);
++		const size_t next = urlString.find_first_of("?/#", pos + 1);
++		const std::string param = urlString.substr(pos + 1, next == std::string::npos ? next : next - pos - 1);
++		if (urlString[pos] == '?')
++			AddOrReplaceOption(param);
++		else
++			Portal = param;
++		pos = next;
+ 	}
+ }
+ 
+diff --git a/src/SurrealEngine/SurrealEngine/VM/Frame.cpp b/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
+index a5fac40..e30a005 100644
+--- a/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
++++ b/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
+@@ -39,6 +39,7 @@ void Frame::SetState(UStruct* func)
+ {
+ 	DeinitVariables();
+ 	Func = func;
++	LatentState = LatentRunState::Continue;
+ 	InitVariables();
+ }
+ 
+@@ -309,6 +310,13 @@ std::string Frame::GetCallstack()
+ 
+ ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<ExpressionValue>& args)
+ {
++	if (!func)
++	{
++		LogMessage("Attempted to call an unresolved function (mod built for a different version?)");
++		LogMessage(Frame::GetCallstack());
++		return ExpressionValue::NothingValue();
++	}
++
+ 	if (!instance)
+ 	{
+ 		LogMessage("Accessed None when calling " + func->Name.ToString());
+diff --git a/uwp/AppxManifest.xml b/uwp/AppxManifest.xml
+index b128687..61b39d6 100644
+--- a/uwp/AppxManifest.xml
++++ b/uwp/AppxManifest.xml
+@@ -8,7 +8,7 @@
+   <Identity
+       Name="Rockso85.SurrealX"
+       Publisher="CN=SurrealUWPDev"
+-      Version="1.0.0.0"
++      Version="1.0.11.0"
+       ProcessorArchitecture="x64" />
+ 
+   <Properties>
+@@ -54,6 +54,7 @@
+ 
+   <Capabilities>
+     <Capability Name="internetClient" />
++    <Capability Name="privateNetworkClientServer" />
+     <rescap:Capability Name="runFullTrust" />
+     <!-- The game data lives on the USB drive, which Xbox Dev Mode maps to E:\ (D:\ is where
+          apps are installed). Microsoft documents broadFileSystemAccess as unsupported on Xbox,
+diff --git a/uwp/build-engine-uwp.sh b/uwp/build-engine-uwp.sh
+index 61bd69e..e164502 100644
+--- a/uwp/build-engine-uwp.sh
++++ b/uwp/build-engine-uwp.sh
+@@ -158,7 +158,7 @@ grep -h "error " "$OUT"/obj/*.log 2>/dev/null | sed 's/.*error //' | sort | uniq
+ 
+ # --- host (UWP App/CoreWindow) objects + link ------------------------------------------------
+ if [ -f "$OUT/../src/App.cpp" ] || [ -f "src/App.cpp" ]; then
+-    for h in src/main.cpp src/App.cpp src/factory.cpp; do
++    for h in src/main.cpp src/App.cpp src/factory.cpp src/ftp_sync.cpp; do
+         stem=$(basename "$h" .cpp)
+         "$VC/bin/Hostx64/x64/cl.exe" /nologo /c /EHsc /MD /O2 /W0 /std:c++20             /DNOMINMAX /DWIN32 /D_WINDOWS /DUNICODE /D_UNICODE /DSURREAL_CONSOLE=1 /D_WIN32_WINNT=0x0A00             /I "$(w "$PWD/src")" /I "$(w "$PWD/generated")"             /Fo"$(w "$OUT/obj/host_$stem.obj")" "$(w "$PWD/$h")" > "$OUT/host_$stem.log" 2>&1             && echo "OK   host/$h" || { echo "FAIL host/$h"; tail -5 "$OUT/host_$stem.log"; }
+     done
+diff --git a/uwp/src/App.cpp b/uwp/src/App.cpp
+index 2ad4f5b..6e5825a 100644
+--- a/uwp/src/App.cpp
++++ b/uwp/src/App.cpp
+@@ -33,6 +33,7 @@ using winrt::Windows::UI::Core::CoreProcessEventsOption;
+ using winrt::Windows::Graphics::Display::DisplayInformation;
+ 
+ extern "C" int SurrealConsoleMain();
++std::string FtpSyncGame(const std::wstring& localState);
+ extern "C" void SurrealSetStageLogPath(const wchar_t* path);
+ 
+ namespace SurrealUWP
+@@ -289,6 +290,9 @@ namespace SurrealUWP
+             auto folder = winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path();
+             if (!folder.empty())
+                 SurrealSetStageLogPath((std::wstring(folder.c_str()) + L"\\surreal-uwp.log").c_str());
++            std::string ftpDir = FtpSyncGame(folder.c_str());
++            if (!ftpDir.empty())
++                SetEnvironmentVariableA("SURREAL_GAMEDIR", ftpDir.c_str());
+             int result = SurrealConsoleMain();
+             Log(L"[SurrealUWP] engine exited with " + std::to_wstring(result));
+         }
+diff --git a/uwp/src/engine_entry.cpp b/uwp/src/engine_entry.cpp
+index 474d721..82c723e 100644
+--- a/uwp/src/engine_entry.cpp
++++ b/uwp/src/engine_entry.cpp
+@@ -55,8 +55,16 @@ extern "C" int SurrealConsoleMain()
+ 	// arguments so play starts on the map rather than in Unreal's menu.
+ 	Array<std::string> args;
+ 	args.push_back("SurrealEngine");
+-	args.push_back("--gamedir=E:\\Unreal");
+-	args.push_back("--url=Unreal.unr");
++	// The startup picker passes its choices in these variables.
++	auto env = [](const char* name, const char* fallback) {
++		char value[1024];
++		DWORD len = GetEnvironmentVariableA(name, value, sizeof(value));
++		return std::string(len > 0 && len < sizeof(value) ? value : fallback);
++	};
++	const std::string gameDir = env("SURREAL_GAMEDIR", "E:\\Unreal");
++	args.push_back("--gamedir=" + gameDir);
++	args.push_back("--url=" + env("SURREAL_URL", "Unreal.unr"));
++	SurrealStageLog(("entry: game folder " + gameDir).c_str());
+ 	args.push_back("--noentrymap");
+ 	SurrealStageLog("entry: calling GameApp::main");
+ 
+diff --git a/uwp/src/ftp_sync.cpp b/uwp/src/ftp_sync.cpp
+new file mode 100644
+index 0000000..52ac237
+--- /dev/null
++++ b/uwp/src/ftp_sync.cpp
+@@ -0,0 +1,702 @@
++// Startup game-folder picker: USB (read in place) or FTP (copied into LocalState).
++// The FTP address and login are typed in the app and kept in LocalState\server.txt.
++#include <winsock2.h>
++#include <unknwn.h>
++#include <d3d11.h>
++#include <dxgi1_2.h>
++#include <d2d1_1.h>
++#include <dwrite.h>
++#include <memory>
++#pragma comment(lib, "d2d1.lib")
++#pragma comment(lib, "dwrite.lib")
++#include <ws2tcpip.h>
++#include <windows.h>
++#include <winrt/Windows.Foundation.h>
++#include <winrt/Windows.System.h>
++#include <winrt/Windows.Foundation.Collections.h>
++#include <winrt/Windows.UI.Core.h>
++#include <winrt/Windows.UI.Popups.h>
++#include <winrt/Windows.UI.ViewManagement.h>
++#include <algorithm>
++#include <functional>
++#include <map>
++#include <mutex>
++#include <vector>
++#include <atomic>
++#include <cstdio>
++#include <filesystem>
++#include <fstream>
++#include <sstream>
++#include <stdexcept>
++#include <string>
++#include <thread>
++namespace fs = std::filesystem;
++
++namespace {
++std::atomic<uint64_t> g_bytes{ 0 };
++std::atomic<size_t> g_done{ 0 }, g_total{ 0 };
++std::atomic<uint64_t> g_expected{ 0 };
++struct Sock {
++    SOCKET s = INVALID_SOCKET;
++    ~Sock() { if (s != INVALID_SOCKET) closesocket(s); }
++    void open(const std::string& host, const std::string& port) {
++        addrinfo hints{}, *res = nullptr;
++        hints.ai_family = AF_INET; hints.ai_socktype = SOCK_STREAM;
++        if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res)) throw std::runtime_error("cannot resolve " + host);
++        s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
++        DWORD ms = 30000;
++        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (char*)&ms, sizeof(ms));
++        int window = 4 << 20;
++        setsockopt(s, SOL_SOCKET, SO_RCVBUF, (char*)&window, sizeof(window));
++        int rc = connect(s, res->ai_addr, (int)res->ai_addrlen);
++        freeaddrinfo(res);
++        if (rc) throw std::runtime_error("cannot connect to " + host + ":" + port);
++    }
++};
++
++struct Job { std::string remote; fs::path target; uint64_t size; };
++using Jobs = std::vector<Job>;
++
++struct Ftp {
++    Sock ctl; std::string host, buf;
++    std::string line() {
++        size_t n;
++        while ((n = buf.find('\n')) == std::string::npos) {
++            char tmp[512]; int got = recv(ctl.s, tmp, sizeof(tmp), 0);
++            if (got <= 0) throw std::runtime_error("FTP connection lost");
++            buf.append(tmp, got);
++        }
++        std::string l = buf.substr(0, n); buf.erase(0, n + 1);
++        if (!l.empty() && l.back() == '\r') l.pop_back();
++        return l;
++    }
++    std::string reply(char expect) {
++        std::string l = line();
++        if (l.size() > 3 && l[3] == '-') {
++            std::string end = l.substr(0, 3) + " ";
++            do l = line(); while (l.compare(0, 4, end) != 0);
++        }
++        if (l.empty() || l[0] != expect) throw std::runtime_error("FTP error: " + l);
++        return l;
++    }
++    std::string cmd(const std::string& c, char expect) {
++        std::string out = c + "\r\n";
++        send(ctl.s, out.data(), (int)out.size(), 0);
++        return reply(expect);
++    }
++    template<class F> void transfer(const std::string& c, F sink, uint64_t restart = 0) {
++        std::string r = cmd("PASV", '2');
++        int h1, h2, h3, h4, p1, p2;
++        size_t at = r.find('(');
++        if (at == std::string::npos || sscanf_s(r.c_str() + at, "(%d,%d,%d,%d,%d,%d)", &h1, &h2, &h3, &h4, &p1, &p2) != 6)
++            throw std::runtime_error("bad PASV reply");
++        Sock data; data.open(host, std::to_string(p1 * 256 + p2));
++        if (restart) cmd("REST " + std::to_string(restart), '3');
++        cmd(c, '1');
++        std::vector<char> big(262144); char* tmp = big.data(); int got;
++        while ((got = recv(data.s, tmp, (int)big.size(), 0)) > 0) { g_bytes += got; sink(tmp, got); }
++        if (got < 0) throw std::runtime_error("transfer interrupted: " + c);
++        // Close our end first: the server holds back its reply until we do.
++        closesocket(data.s);
++        data.s = INVALID_SOCKET;
++        reply('2');
++    }
++    void collect(const std::string& remote, const fs::path& local, Jobs& jobs) {
++        fs::create_directories(local);
++        std::string listing;
++        transfer("MLSD " + remote, [&](const char* d, int n) { listing.append(d, n); });
++        std::istringstream in(listing);
++        for (std::string l; std::getline(in, l);) {
++            if (!l.empty() && l.back() == '\r') l.pop_back();
++            size_t sp = l.find(' ');
++            if (sp == std::string::npos) continue;
++            std::string facts = l.substr(0, sp), name = l.substr(sp + 1);
++            for (char& ch : facts) ch = (char)tolower((unsigned char)ch);
++            if (name == "." || name == ".." || name.find_first_of("/\\:") != std::string::npos) continue;
++            std::string child = remote + "/" + name, lower = name;
++            for (char& ch : lower) ch = (char)tolower((unsigned char)ch);
++            // Installer extras and Windows-only files the engine never reads.
++            std::string ext = fs::path(lower).extension().string();
++            if (lower == "help" || lower == "manual" || lower == "directx" || lower == "__redist" || lower == "__support" ||
++                ext == ".dll" || ext == ".msi" || ext == ".pdf" || ext == ".log" || ext == ".bak" || ext == ".zip") continue;
++            fs::path target = local / fs::u8path(name);
++            if (facts.find("type=dir;") != std::string::npos) collect(child, target, jobs);
++            else if (facts.find("type=file;") != std::string::npos) {
++                size_t at = facts.find("size=");
++                uint64_t size = at == std::string::npos ? 0 : strtoull(facts.c_str() + at + 5, nullptr, 10);
++                // Changed files are fetched again, except settings, which the game rewrites itself.
++                std::error_code ec;
++                uint64_t have = fs::file_size(target, ec);
++                if (!ec && (size == 0 || have == size || ext == ".ini")) continue;
++                jobs.push_back({ child, target, size });
++            }
++        }
++    }
++    void get(const std::string& remote, const fs::path& target) {
++        fs::path part = target; part += L".part";
++        std::error_code ec;
++        uint64_t have = fs::file_size(part, ec);
++        if (ec) have = 0;
++        if (have && g_expected >= have) g_expected -= have;
++        {
++            std::ofstream out(part, std::ios::binary | (have ? std::ios::app : std::ios::trunc));
++            transfer("RETR " + remote, [&](const char* d, int n) { out.write(d, n); }, have);
++            out.close();
++            if (!out) throw std::runtime_error("write failed: " + remote);
++        }
++        fs::rename(part, target);
++    }
++};
++}
++
++namespace {
++namespace wf = winrt::Windows::Foundation;
++namespace core = winrt::Windows::UI::Core;
++namespace popups = winrt::Windows::UI::Popups;
++
++void pump() {
++    core::CoreWindow::GetForCurrentThread().Dispatcher().ProcessEvents(core::CoreProcessEventsOption::ProcessAllIfPresent);
++    Sleep(16);
++}
++
++// Setup screens, drawn with Direct2D. Released before the engine takes the window.
++struct Ui {
++    winrt::com_ptr<ID3D11Device> dev;
++    winrt::com_ptr<ID3D11DeviceContext> ctx;
++    winrt::com_ptr<IDXGISwapChain1> swap;
++    winrt::com_ptr<ID2D1DeviceContext> dc;
++    winrt::com_ptr<ID2D1SolidColorBrush> brush;
++    winrt::com_ptr<IDWriteTextFormat> big, normal;
++
++    Ui() {
++        using winrt::check_hresult;
++        check_hresult(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
++            nullptr, 0, D3D11_SDK_VERSION, dev.put(), nullptr, ctx.put()));
++        auto dxgi = dev.as<IDXGIDevice>();
++        winrt::com_ptr<IDXGIAdapter> adapter;
++        check_hresult(dxgi->GetAdapter(adapter.put()));
++        winrt::com_ptr<IDXGIFactory2> factory;
++        check_hresult(adapter->GetParent(__uuidof(IDXGIFactory2), factory.put_void()));
++        DXGI_SWAP_CHAIN_DESC1 desc{};
++        desc.Width = 1920; desc.Height = 1080;
++        desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
++        desc.SampleDesc.Count = 1;
++        desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
++        desc.BufferCount = 2;
++        desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
++        auto window = core::CoreWindow::GetForCurrentThread();
++        check_hresult(factory->CreateSwapChainForCoreWindow(dev.get(),
++            static_cast<::IUnknown*>(winrt::get_abi(window.as<wf::IUnknown>())), &desc, nullptr, swap.put()));
++        winrt::com_ptr<ID2D1Factory1> d2d;
++        check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1),
++            nullptr, d2d.put_void()));
++        winrt::com_ptr<ID2D1Device> device;
++        check_hresult(d2d->CreateDevice(dxgi.get(), device.put()));
++        check_hresult(device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, dc.put()));
++        check_hresult(dc->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1), brush.put()));
++        winrt::com_ptr<IDWriteFactory> dw;
++        check_hresult(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
++            reinterpret_cast<::IUnknown**>(dw.put())));
++        auto font = [&](float size, winrt::com_ptr<IDWriteTextFormat>& f) {
++            check_hresult(dw->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
++                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"en-us", f.put()));
++        };
++        font(56, big); font(34, normal);
++    }
++    ~Ui() { dc = nullptr; swap = nullptr; ctx->ClearState(); ctx->Flush(); }
++
++    void box(float x, float y, float w, float h, UINT32 color) {
++        brush->SetColor(D2D1::ColorF(color));
++        dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + w, y + h), 12, 12), brush.get());
++    }
++    void text(const std::wstring& t, winrt::com_ptr<IDWriteTextFormat>& f, float x, float y, float w, float h, UINT32 color) {
++        brush->SetColor(D2D1::ColorF(color));
++        dc->DrawText(t.c_str(), (UINT32)t.size(), f.get(), D2D1::RectF(x, y, x + w, y + h), brush.get());
++    }
++    void draw(const std::wstring& title, const std::vector<std::wstring>& items, int sel, const std::wstring* field, float bar = -1) {
++        winrt::com_ptr<IDXGISurface> surface;
++        winrt::check_hresult(swap->GetBuffer(0, __uuidof(IDXGISurface), surface.put_void()));
++        auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
++            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
++        winrt::com_ptr<ID2D1Bitmap1> target;
++        winrt::check_hresult(dc->CreateBitmapFromDxgiSurface(surface.get(), &props, target.put()));
++        dc->SetTarget(target.get());
++        dc->BeginDraw();
++        dc->Clear(D2D1::ColorF(0x0B1020));
++        box(0, 0, 1920, 12, 0xF28C28);
++        text(L"SURREAL X", big, 200, 60, 1500, 80, 0xF28C28);
++        text(title, normal, 200, 160, 1520, 150, 0xFFFFFF);
++        if (field) {
++            box(197, 317, 1526, 96, 0xF28C28);
++            box(200, 320, 1520, 90, 0x1B2440);
++            text(*field + L"_", big, 224, 326, 1480, 80, 0xFFFFFF);
++        }
++        if (bar >= 0) {
++            box(200, 480, 1520, 40, 0x1B2440);
++            box(200, 480, 24 + 1496 * std::min(bar, 1.0f), 40, 0xF28C28);
++        }
++        int first = std::max(0, std::min(sel - 4, (int)items.size() - 8));
++        for (int i = first; i < (int)items.size() && i < first + 8; i++) {
++            float y = 320.0f + (i - first) * 80;
++            box(200, y, 1520, 68, i == sel ? 0xF28C28 : 0x1B2440);
++            text(items[i], normal, 232, y + 10, 1460, 56, i == sel ? 0x0B1020 : 0xC8D0E8);
++        }
++        if (!items.empty())
++            text(L"D-pad: move     A: select", normal, 200, 990, 1500, 50, 0x7C88A8);
++        dc->EndDraw();
++        dc->SetTarget(nullptr);
++        swap->Present(1, 0);
++    }
++};
++std::unique_ptr<Ui> g_ui;
++bool g_inGame = false;
++
++void draw(const std::wstring& title, const std::vector<std::wstring>& items = {}, int sel = 0,
++          const std::wstring* field = nullptr, float bar = -1) {
++    if (g_inGame) return;
++    if (!g_ui) g_ui = std::make_unique<Ui>();
++    g_ui->draw(title, items, sel, field, bar);
++}
++
++// Returns the index of the item chosen with A (or Enter).
++int ask(const std::wstring& title, const std::vector<std::wstring>& items, int sel = 0) {
++    using Key = winrt::Windows::System::VirtualKey;
++    int count = (int)items.size();
++    bool armed = false, done = false;
++    auto window = core::CoreWindow::GetForCurrentThread();
++    auto a = window.KeyDown(winrt::auto_revoke, [&](auto&&, auto&& e) {
++        Key k = e.VirtualKey();
++        if (k == Key::GamepadDPadUp || k == Key::GamepadLeftThumbstickUp || k == Key::Up) sel = (sel + count - 1) % count;
++        if (k == Key::GamepadDPadDown || k == Key::GamepadLeftThumbstickDown || k == Key::Down) sel = (sel + 1) % count;
++        if (k == Key::GamepadA || k == Key::Enter) armed = true;
++        e.Handled(true);
++    });
++    auto b = window.KeyUp(winrt::auto_revoke, [&](auto&&, auto&& e) {
++        Key k = e.VirtualKey();
++        if (armed && (k == Key::GamepadA || k == Key::Enter)) done = true;
++    });
++    while (!done) { draw(title, items, sel); pump(); }
++    return sel;
++}
++
++// Runs network work off the UI thread, showing progress and speed.
++void background(std::function<void()> work) {
++    std::atomic<bool> finished{ false };
++    std::string error;
++    g_bytes = 0; g_total = 0; g_expected = 0;
++    ULONGLONG then = GetTickCount64();
++    uint64_t before = 0;
++    double speed = 0;
++    std::thread t([&] {
++        try { work(); }
++        catch (const std::exception& e) { error = e.what(); }
++        finished = true;
++    });
++    while (!finished) {
++        std::wstring status = L"Reading the server...";
++        float bar = -1;
++        if (g_total) {
++            uint64_t now = GetTickCount64(), got = g_bytes, all = g_expected;
++            if (now - then >= 2000) {
++                speed = (got >= before ? got - before : 0) / 1048.576 / (now - then);
++                before = got; then = now;
++            }
++            bar = all ? (float)((double)got / all) : 0;
++            uint64_t left = all > got && speed > 0.001 ? (uint64_t)((all - got) / 1048576.0 / speed / 60) + 1 : 0;
++            wchar_t line[240];
++            swprintf(line, 240, L"Copying file %llu of %llu\n%.0f of %.0f MB at %.2f MB/s, about %llu min left",
++                (unsigned long long)g_done, (unsigned long long)g_total, got / 1048576.0, all / 1048576.0,
++                speed, (unsigned long long)left);
++            status = line;
++        }
++        draw(status, {}, 0, nullptr, bar);
++        pump();
++    }
++    t.join();
++    if (!error.empty()) throw std::runtime_error(error);
++}
++
++void login(Ftp& ftp, const std::string (&v)[4]) {
++    WSADATA wsa; WSAStartup(MAKEWORD(2, 2), &wsa);
++    ftp.host = v[0];
++    ftp.ctl.open(v[0], v[1]);
++    ftp.reply('2');
++    std::string u = "USER " + v[2] + "\r\n";
++    send(ftp.ctl.s, u.data(), (int)u.size(), 0);
++    std::string r = ftp.line();
++    if (r.rfind("331", 0) == 0) ftp.cmd("PASS " + v[3], '2');
++    else if (r.rfind("230", 0) != 0) throw std::runtime_error("login failed: " + r);
++    ftp.cmd("TYPE I", '2');
++}
++
++// Downloads the missing files over up to four connections at once.
++void mirrorAll(const std::string (&v)[4], const std::string& remote, const fs::path& game, const fs::path& progress) {
++    Jobs jobs;
++    { Ftp ftp; login(ftp, v); ftp.collect(remote, game, jobs); }
++    std::sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) { return a.size > b.size; });
++    uint64_t bytes = 0;
++    for (auto& j : jobs) bytes += j.size;
++    g_expected = bytes; g_bytes = 0;
++    std::atomic<size_t> next{ 0 }, completed{ 0 };
++    g_done = 0; g_total = jobs.size();
++    std::atomic<bool> stop{ false };
++    std::mutex lock;
++    std::string error;
++    std::vector<std::thread> workers;
++    for (int w = 0; w < 8; w++)
++        workers.emplace_back([&] {
++            bool connected = false;
++            try {
++                Ftp ftp; login(ftp, v);
++                connected = true;
++                for (size_t i; !stop && (i = next++) < jobs.size();) {
++                    ftp.get(jobs[i].remote, jobs[i].target);
++                    size_t n = ++completed;
++                    g_done = n;
++                    std::lock_guard<std::mutex> g(lock);
++                    std::ofstream(progress) << n << " of " << jobs.size() << " files copied\n";
++                }
++            }
++            catch (const std::exception& e) {
++                std::lock_guard<std::mutex> g(lock);
++                error = e.what();
++                // A server that limits connections just leaves fewer workers.
++                if (connected) stop = true;
++            }
++        });
++    for (auto& t : workers) t.join();
++    if (completed != jobs.size()) throw std::runtime_error(error);
++    fs::create_directories(game / L"Save");
++    fs::create_directories(game / L"Cache");
++}
++
++std::vector<std::string> ftpDirs(const std::string (&v)[4], const std::string& dir) {
++    std::string listing;
++    background([&] {
++        Ftp ftp; login(ftp, v);
++        ftp.transfer("MLSD " + dir, [&](const char* d, int n) { listing.append(d, n); });
++    });
++    std::vector<std::string> out;
++    std::istringstream in(listing);
++    for (std::string l; std::getline(in, l);) {
++        if (!l.empty() && l.back() == '\r') l.pop_back();
++        size_t sp = l.find(' ');
++        if (sp == std::string::npos) continue;
++        std::string facts = l.substr(0, sp), name = l.substr(sp + 1);
++        for (char& ch : facts) ch = (char)tolower((unsigned char)ch);
++        if (facts.find("type=dir;") != std::string::npos && name != "." && name != "..") out.push_back(name);
++    }
++    return out;
++}
++
++std::vector<std::string> localDirs(const std::string& dir) {
++    std::vector<std::string> out;
++    std::error_code ec;
++    for (fs::directory_iterator it(fs::u8path(dir), ec), end; !ec && it != end; it.increment(ec))
++        if (it->is_directory(ec)) { auto u = it->path().filename().u8string(); out.emplace_back(u.begin(), u.end()); }
++    return out;
++}
++
++std::wstring wide(const std::string& s) { return fs::u8path(s).wstring(); }
++
++// Gamepad folder browser. A folder can be used once it contains System.
++std::string browse(std::string dir, const std::string& top,
++                   std::function<std::vector<std::string>(const std::string&)> list) {
++    while (true) {
++        auto items = list(dir);
++        std::sort(items.begin(), items.end());
++        bool isGame = std::any_of(items.begin(), items.end(), [](const std::string& n) { return _stricmp(n.c_str(), "System") == 0; });
++        std::vector<std::wstring> rows;
++        if (isGame) rows.push_back(L"\u2714  Use this folder");
++        if (dir != top) rows.push_back(L"..  (up one level)");
++        size_t fixed = rows.size();
++        for (auto& n : items) rows.push_back(wide(n));
++        if (rows.empty()) throw std::runtime_error("This folder is empty.");
++        int b = ask(L"Open your Unreal Gold folder (the one containing System)\n" + wide(dir), rows);
++        if (isGame && b == 0) return dir;
++        if (b < (int)fixed) {
++            dir.erase(dir.find_last_of('/'));
++            if (dir.size() < top.size()) dir = top;
++        }
++        else dir += (dir.back() == '/' ? "" : "/") + items[b - fixed];
++    }
++}
++// Finds FTP servers on the local /24, ports 21 and 2121.
++std::vector<std::pair<std::string, int>> findServers() {
++    std::vector<std::pair<std::string, int>> found;
++    background([&] {
++        WSADATA wsa; WSAStartup(MAKEWORD(2, 2), &wsa);
++        // A UDP connect sends nothing, but reveals this console's own address.
++        sockaddr_in remote{}, self{};
++        remote.sin_family = AF_INET; remote.sin_port = htons(53);
++        inet_pton(AF_INET, "8.8.8.8", &remote.sin_addr);
++        int len = sizeof(self);
++        { Sock u; u.s = socket(AF_INET, SOCK_DGRAM, 0);
++          if (connect(u.s, (sockaddr*)&remote, sizeof(remote)) || getsockname(u.s, (sockaddr*)&self, &len))
++              throw std::runtime_error("No network connection."); }
++        unsigned long base = ntohl(self.sin_addr.s_addr) & 0xFFFFFF00;
++        for (int port : { 21, 2121 })
++            for (int first = 1; first < 255; first += 64) {
++                Sock socks[64];
++                sockaddr_in to[64]{};
++                fd_set writable; FD_ZERO(&writable);
++                for (int i = 0; i < 64 && first + i < 255; i++) {
++                    to[i].sin_family = AF_INET; to[i].sin_port = htons((u_short)port);
++                    to[i].sin_addr.s_addr = htonl(base | (first + i));
++                    socks[i].s = socket(AF_INET, SOCK_STREAM, 0);
++                    u_long nonblocking = 1; ioctlsocket(socks[i].s, FIONBIO, &nonblocking);
++                    connect(socks[i].s, (sockaddr*)&to[i], sizeof(to[i]));
++                    FD_SET(socks[i].s, &writable);
++                }
++                Sleep(800);
++                timeval now{ 0, 0 };
++                if (select(0, nullptr, &writable, nullptr, &now) <= 0) continue;
++                for (int i = 0; i < 64; i++)
++                    if (socks[i].s != INVALID_SOCKET && FD_ISSET(socks[i].s, &writable)) {
++                        char ip[INET_ADDRSTRLEN];
++                        inet_ntop(AF_INET, &to[i].sin_addr, ip, sizeof(ip));
++                        found.emplace_back(ip, port);
++                    }
++            }
++    });
++    return found;
++}
++
++// Text entry through the system on-screen keyboard, the same way SDL2 does it:
++// InputPane::TryShow plus CoreWindow::CharacterReceived.
++std::wstring typeText(const std::wstring& prompt, bool secret = false) {
++    namespace vm = winrt::Windows::UI::ViewManagement;
++    std::wstring text;
++    bool shown = false, done = false;
++    auto window = core::CoreWindow::GetForCurrentThread();
++    auto a = window.CharacterReceived(winrt::auto_revoke, [&](auto&&, auto&& e) {
++        uint32_t ch = e.KeyCode();
++        if (ch == 13) done = true;
++        else if (ch == 8) { if (!text.empty()) text.pop_back(); }
++        else if (ch >= 32) text.push_back((wchar_t)ch);
++    });
++    auto pane = vm::InputPane::GetForCurrentView();
++    auto b = pane.Showing(winrt::auto_revoke, [&](auto&&, auto&&) { shown = true; });
++    auto c = pane.Hiding(winrt::auto_revoke, [&](auto&&, auto&&) { done = true; });
++    pane.TryShow();
++    ULONGLONG start = GetTickCount64();
++    // A USB keyboard never shows the pane, so it gets longer and finishes with Enter.
++    while (!done && (shown || !text.empty() || GetTickCount64() - start < 30000)) {
++        std::wstring view = secret ? std::wstring(text.size(), L'*') : text;
++        draw(prompt, {}, 0, &view);
++        pump();
++    }
++    pane.TryHide();
++    if (!done && text.empty()) throw std::runtime_error("No keyboard input was received.");
++    return text;
++}
++
++std::string typeChecked(const std::wstring& prompt, bool secret = false) {
++    while (true) {
++        std::wstring t = typeText(prompt, secret);
++        std::wstring shownText = secret ? std::wstring(t.size(), L'*') : t;
++        if (!t.empty() && ask(L"You entered: " + shownText, { L"OK", L"Retype" }) == 0) {
++            auto u = fs::path(t).u8string();
++            return std::string(u.begin(), u.end());
++        }
++    }
++}
++
++// Gets the address and login, and saves them for next time.
++void chooseServer(const fs::path& file) {
++    std::string host, port = "21", user = "anonymous", pass = "guest";
++    if (ask(L"FTP server", { L"Type address", L"Search network" }) == 0) {
++        host = typeChecked(L"Server address. Add :port if it is not 21.");
++        size_t colon = host.find(':');
++        if (colon != std::string::npos) { port = host.substr(colon + 1); host.erase(colon); }
++    }
++    else {
++        auto servers = findServers();
++        if (servers.empty()) throw std::runtime_error("No FTP server found on port 21 or 2121.");
++        std::vector<std::wstring> rows;
++        for (auto& sv : servers) rows.push_back(wide(sv.first + ":" + std::to_string(sv.second)));
++        int i = ask(L"Choose your FTP server", rows);
++        host = servers[i].first;
++        port = std::to_string(servers[i].second);
++    }
++    if (ask(L"Log in as", { L"Guest", L"Username and password" }) == 1) {
++        user = typeChecked(L"Username");
++        pass = typeChecked(L"Password", true);
++    }
++    std::ofstream(file) << host << "\n" << port << "\n" << user << "\n" << pass << "\n";
++}
++
++// Mutators are announced by the .int files that mods install into System.
++std::map<std::string, std::string> g_mutatorNames;
++std::vector<std::string> findMutators(const fs::path& system) {
++    std::vector<std::string> out;
++    std::error_code ec;
++    for (fs::directory_iterator it(system, ec), end; !ec && it != end; it.increment(ec)) {
++        if (_wcsicmp(it->path().extension().c_str(), L".int") != 0) continue;
++        std::ifstream in(it->path());
++        for (std::string l; std::getline(in, l);) {
++            std::string low = l;
++            for (char& ch : low) ch = (char)tolower((unsigned char)ch);
++            size_t at = low.find("name=");
++            if (at == std::string::npos || low.find("metaclass=engine.mutator") == std::string::npos) continue;
++            std::string name = l.substr(at + 5, l.find_first_of(",)", at) - at - 5);
++            size_t text = low.find("description=\"");
++            if (text != std::string::npos) {
++                text += 13;
++                g_mutatorNames[name] = l.substr(text, l.find_first_of(",\"", text) - text);
++            }
++            if (std::find(out.begin(), out.end(), name) == out.end()) out.push_back(name);
++        }
++    }
++    std::sort(out.begin(), out.end());
++    return out;
++}
++
++std::vector<std::string> readLines(const fs::path& file) {
++    std::vector<std::string> out;
++    std::ifstream in(file);
++    for (std::string l; std::getline(in, l);) {
++        if (!l.empty() && l.back() == '\r') l.pop_back();
++        if (!l.empty()) out.push_back(l);
++    }
++    return out;
++}
++
++// Toggles mutators on and off; the choice is kept in System\mutators.txt.
++void mutatorMenu(const fs::path& game) {
++    fs::path file = game / L"System" / L"mutators.txt";
++    auto on = readLines(file);
++    auto all = findMutators(game / L"System");
++    for (auto& m : on)
++        if (std::find(all.begin(), all.end(), m) == all.end()) all.push_back(m);
++    int sel = 0;
++    while (true) {
++        std::vector<std::wstring> rows{ L"\u2190  Done", L"+  Add by name (Package.Class)" };
++        for (auto& m : all)
++            rows.push_back((std::find(on.begin(), on.end(), m) != on.end() ? L"[ON]    " : L"[off]    ") +
++                wide(g_mutatorNames.count(m) && !g_mutatorNames[m].empty() ? g_mutatorNames[m] : m));
++        sel = ask(L"Mutators", rows, sel);
++        if (sel == 0) break;
++        std::string name = sel == 1 ? typeChecked(L"Mutator, as Package.Class") : all[sel - 2];
++        if (std::find(all.begin(), all.end(), name) == all.end()) all.push_back(name);
++        auto found = std::find(on.begin(), on.end(), name);
++        if (found == on.end()) on.push_back(name); else on.erase(found);
++        std::ofstream out(file, std::ios::trunc);
++        for (auto& m : on) out << m << "\n";
++    }
++}
++
++// Main menu. Returns 0 to start the game, 1 to fetch new files, 2 to change folder.
++int mainMenu(const std::string& game, bool ftp) {
++    fs::path root = fs::u8path(game);
++    int sel = 0;
++    while (true) {
++        auto on = readLines(root / L"System" / L"mutators.txt");
++        auto amount = readLines(root / L"System" / L"extra-monsters.txt");
++        int extra = amount.empty() ? 0 : std::max(0, std::min(2, atoi(amount[0].c_str())));
++        std::vector<std::wstring> rows{ L"Play campaign", L"Pick a map",
++            L"Mutators  (" + std::to_wstring(on.size()) + L" on)", L"Change game folder",
++            L"Extra monsters:  " + std::wstring(extra == 0 ? L"Off" : extra == 1 ? L"Some" : L"Lots") };
++        if (ftp) rows.push_back(L"Get new files from server (mods, maps)");
++        sel = ask(L"Main menu", rows, sel);
++        if (sel == 2) { mutatorMenu(root); continue; }
++        if (sel == 3) return 2;
++        if (sel == 4) {
++            std::ofstream(root / L"System" / L"extra-monsters.txt", std::ios::trunc) << (extra + 1) % 3 << "\n";
++            continue;
++        }
++        if (sel == 5) return 1;
++
++        std::string url = "Vortex2";
++        if (sel == 1) {
++            std::vector<std::string> maps;
++            std::error_code ec;
++            for (fs::directory_iterator it(root / L"Maps", ec), end; !ec && it != end; it.increment(ec))
++                if (_wcsicmp(it->path().extension().c_str(), L".unr") == 0) {
++                    auto u = it->path().stem().u8string();
++                    maps.emplace_back(u.begin(), u.end());
++                }
++            std::sort(maps.begin(), maps.end());
++            std::vector<std::wstring> list{ L"\u2190  Back" };
++            for (auto& m : maps) list.push_back(wide(m));
++            int i = ask(L"Pick a map", list);
++            if (i == 0) continue;
++            url = maps[i - 1];
++        }
++        std::string mutators;
++        for (auto& m : on) mutators += (mutators.empty() ? "" : ",") + m;
++        if (!mutators.empty()) url += "?Mutator=" + mutators;
++        bool plain = sel == 0 && mutators.empty();
++        SetEnvironmentVariableA("SURREAL_URL", plain ? nullptr : url.c_str());
++        return 0;
++    }
++}
++
++}
++
++// Called from the pause menu: returns one typed console command, or "".
++std::string SurrealTypeCommand() {
++    try {
++        auto u = fs::path(typeText(L"Console command")).u8string();
++        return std::string(u.begin(), u.end());
++    }
++    catch (...) { return ""; }
++}
++
++// Asks where the game is, and returns the local folder the engine should open.
++std::string FtpSyncGame(const std::wstring& localState) {
++    // Frees the window for the engine when this function ends.
++    struct Release { ~Release() { g_ui.reset(); g_inGame = true; } } release;
++    fs::path root(localState), saved = root / L"source.txt";
++    std::string kind, folder;
++    { std::ifstream in(saved); std::getline(in, kind); std::getline(in, folder); }
++
++    while (true) {
++        try {
++            if (folder.empty()) {
++                kind = ask(L"Where is Unreal Gold?", { L"USB drive", L"FTP server" }) ? "ftp" : "usb";
++            }
++            bool picked = folder.empty();
++            std::string v[4];
++            if (kind == "ftp") {
++                fs::path file = root / L"server.txt";
++                if (!fs::exists(file) || (folder.empty() &&
++                        ask(L"Use the saved FTP server?", { L"Use saved", L"New server" }) == 1))
++                    chooseServer(file);
++                std::ifstream cfg(file);
++                for (auto& s : v) { std::getline(cfg, s); if (!s.empty() && s.back() == '\r') s.pop_back(); }
++            }
++            if (folder.empty()) {
++                folder = kind == "ftp"
++                    ? browse("/", "/", [&](const std::string& d) { return ftpDirs(v, d); })
++                    : browse("E:/", "E:/", localDirs);
++                std::ofstream(saved) << kind << "\n" << folder << "\n";
++            }
++            if (kind != "ftp") {
++                if (mainMenu(folder, false) == 0) return folder;
++                folder.clear();
++                continue;
++            }
++
++            // One cache per server folder, so switching does not mix installs.
++            fs::path game = root / (L"ftp-" + std::to_wstring(std::hash<std::string>{}(v[0] + folder)));
++            // Picking the folder again copies any files added since, such as mods.
++            if (picked) fs::remove(game / L"ftp-complete");
++            if (!fs::exists(game / L"ftp-complete")) {
++                background([&] {
++                    fs::create_directories(game);
++                    mirrorAll(v, folder == "/" ? "/." : folder, game, root / L"copy-progress.txt");
++                    std::ofstream(game / L"ftp-complete") << "ok";
++                });
++            }
++            int action = mainMenu(game.string(), true);
++            if (action == 0) return game.string();
++            if (action == 1) fs::remove(game / L"ftp-complete");
++            else folder.clear();
++        }
++        catch (const std::exception& e) {
++            // Try again resumes the same folder; finished files are kept.
++            if (ask(wide(e.what()), { L"Try again", L"Change folder" }) == 1) folder.clear();
++        }
++    }
++}
