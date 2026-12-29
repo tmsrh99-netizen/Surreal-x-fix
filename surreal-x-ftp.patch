@@ -11,10 +11,10 @@ index 2108c3d..e5a5415 100644
  	SurrealEngine/Render/VisibleFrame.cpp
  	SurrealEngine/Render/VisibleFrame.h
 diff --git a/src/SurrealEngine/SurrealEngine/Engine.cpp b/src/SurrealEngine/SurrealEngine/Engine.cpp
-index 17a4a6d..d7b8be3 100644
+index 17a4a6d..bdf61b9 100644
 --- a/src/SurrealEngine/SurrealEngine/Engine.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Engine.cpp
-@@ -73,6 +73,292 @@ extern "C" void SurrealStageLog(const char* msg);
+@@ -73,6 +73,297 @@ extern "C" void SurrealStageLog(const char* msg);
  #include "Utils/Convert.h"
  #include <chrono>
  #include <set>
@@ -293,8 +293,13 @@ index 17a4a6d..d7b8be3 100644
 +			vec3 spot = player->Location() + Coords::Rotation(Rotator(0, player->ViewRotation().Yaw, 0)).XAxis * reach;
 +			if (!player->FastTrace(spot, player->Location()))
 +				spot = player->Location();
++			// Hand over exactly what was bought, even with a weapon mutator running.
++			UActor::SpawnUnswapped = true;
 +			if (!player->Spawn(cls, {}, {}, spot, Rotator(0, 0, 0)))
++			{
++				UActor::SpawnUnswapped = true;
 +				player->Spawn(cls, {}, {}, player->Location(), Rotator(0, 0, 0));
++			}
 +		}
 +		catch (const std::exception& e)
 +		{
@@ -307,7 +312,7 @@ index 17a4a6d..d7b8be3 100644
  
  Engine* engine = nullptr;
  
-@@ -200,8 +486,8 @@ void Engine::Run()
+@@ -200,8 +491,8 @@ void Engine::Run()
  	consoleGamepad.SetStickDeadzone(consoleMenuDeadzone);
  	consoleAutoSwitch = IniBool("SurrealConsole", "AutoSwitch", true);
  	consoleCrosshair = IniBool("SurrealConsole", "Crosshair", true);
@@ -318,7 +323,7 @@ index 17a4a6d..d7b8be3 100644
  	consoleCrosshairStyle = atoi(packages->GetIniValue("user", "SurrealConsole", "CrosshairStyle", "0").c_str());
  	if (consoleCrosshairStyle < 0 || consoleCrosshairStyle > 5)
  		consoleCrosshairStyle = 0;
-@@ -231,6 +517,7 @@ void Engine::Run()
+@@ -231,6 +522,7 @@ void Engine::Run()
  	if (RenderDevice* device = window->GetRenderDevice())
  	{
  		device->PostProcess = consolePostProcess;
@@ -326,7 +331,7 @@ index 17a4a6d..d7b8be3 100644
  
  		// Withdrawn, with nothing on the settings page to reach them: live level lighting never
  		// matched the baked look, and the screen-space gather lit 0.3 percent of a frame because a
-@@ -913,8 +1200,15 @@ void Engine::UnloadMap()
+@@ -913,8 +1205,15 @@ void Engine::UnloadMap()
  	// GC::Collect();
  }
  
@@ -343,7 +348,7 @@ index 17a4a6d..d7b8be3 100644
  	ClientTravelInfo.URL.Clear();
  
  	if (Level)
-@@ -1020,6 +1314,9 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
+@@ -1020,6 +1319,9 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
  {
  	ClientTravelInfo.URL.Clear();
  	pendingInventoryTravel.clear(); // Loading a save is not a map switch - nothing to carry over
@@ -353,7 +358,7 @@ index 17a4a6d..d7b8be3 100644
  
  	if (Level)
  		CallEvent(console, EventName::NotifyLevelChange);
-@@ -1834,6 +2131,15 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1834,6 +2136,15 @@ void Engine::UpdateInput(float timeElapsed)
  
  	ConsoleGamepadState pad = consoleGamepad.Poll(timeElapsed);
  
@@ -369,7 +374,7 @@ index 17a4a6d..d7b8be3 100644
  	if (padInputDelay > 0.0f)
  		padInputDelay = std::max(0.0f, padInputDelay - timeElapsed);
  
-@@ -2578,7 +2884,8 @@ namespace
+@@ -2578,7 +2889,8 @@ namespace
  		MusicVolume = 15,
  		SoundVolume = 16,
  		Back = 18,
@@ -379,7 +384,7 @@ index 17a4a6d..d7b8be3 100644
  	};
  
  	// Fixed number of writable slots; the load page lists only the ones that exist.
-@@ -2635,8 +2942,33 @@ void Engine::BuildConsoleOverlayPage()
+@@ -2635,8 +2947,33 @@ void Engine::BuildConsoleOverlayPage()
  		addItem("Save game", 2);
  		addItem("Load game", 3);
  		addItem("Settings", 4);
@@ -413,7 +418,7 @@ index 17a4a6d..d7b8be3 100644
  	else if (consoleOverlayPage == ConsoleOverlayPage::Difficulty)
  	{
  		// Unreal Gold's four difficulties; the number is what GameInfo.Difficulty uses.
-@@ -2660,6 +2992,7 @@ void Engine::BuildConsoleOverlayPage()
+@@ -2660,6 +2997,7 @@ void Engine::BuildConsoleOverlayPage()
  		addItem("Auto weapon switch: " + OnOff(consoleAutoSwitch), 8);
  		addItem("Crosshair: " + OnOff(consoleCrosshair), 9);
  		// Sharpening, the filmic curve and the vignette in the present pass, as one switch.
@@ -421,7 +426,7 @@ index 17a4a6d..d7b8be3 100644
  		addItem("Post processing: " + OnOff(consolePostProcess), 19);
  		// The Lighting and Shadows rows are gone: baked lightmaps and the shadow atlas run as they
  		// are, with nothing on this page to switch them off.
-@@ -2762,7 +3095,13 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2762,7 +3100,13 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			consoleOverlayIndex = 0;
  			BuildConsoleOverlayPage();
  		}
@@ -436,7 +441,7 @@ index 17a4a6d..d7b8be3 100644
  		{
  			consoleOverlayPage = ConsoleOverlayPage::Root;
  			consoleOverlayIndex = 0;
-@@ -2836,6 +3175,11 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2836,6 +3180,11 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			ApplyCrosshair(step > 0.0f);
  			BuildConsoleOverlayPage();
  			break;
@@ -448,7 +453,7 @@ index 17a4a6d..d7b8be3 100644
  		case ConsoleOverlaySetting::PostProcessing:
  			ApplyPostProcessing(step > 0.0f);
  			BuildConsoleOverlayPage();
-@@ -2876,6 +3220,11 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2876,6 +3225,11 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			ApplyCrosshair(!consoleCrosshair);
  			BuildConsoleOverlayPage();
  			break;
@@ -460,7 +465,7 @@ index 17a4a6d..d7b8be3 100644
  		case ConsoleOverlaySetting::PostProcessing:
  			ApplyPostProcessing(!consolePostProcess);
  			BuildConsoleOverlayPage();
-@@ -2910,6 +3259,68 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2910,6 +3264,68 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		return;
  	}
  
@@ -529,7 +534,7 @@ index 17a4a6d..d7b8be3 100644
  	if (consoleOverlayPage == ConsoleOverlayPage::Confirm)
  	{
  		const int kind = consoleConfirmKind;
-@@ -3119,6 +3530,7 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
+@@ -3119,6 +3535,7 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
  	else if (consoleOverlayPage == ConsoleOverlayPage::Save) title += " - SAVE GAME";
  	else if (consoleOverlayPage == ConsoleOverlayPage::Load) title += " - LOAD GAME";
  	else if (consoleOverlayPage == ConsoleOverlayPage::Confirm) title += " - PLEASE CONFIRM";
@@ -537,7 +542,7 @@ index 17a4a6d..d7b8be3 100644
  	text(title, vec4(0.0f, 0.0f, 0.0f, 1.0f), 82.0f, y + 2.0f, titleSize);
  	text(title, vec4(1.0f), 80.0f, y, titleSize);
  	y += 44.0f;
-@@ -3158,6 +3570,8 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
+@@ -3158,6 +3575,8 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
  		hint = "A select   B back   Start resume";
  	else if (consoleOverlayPage == ConsoleOverlayPage::Confirm)
  		hint = "A select   B cancel   Start resume";
@@ -732,11 +737,112 @@ index 48026a4..bfbeddc 100644
  		return true;
  
  	if (Physics() == PHYS_Walking)
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.cpp b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.cpp
+index 1a3bcbb..5f05643 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.cpp
++++ b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.cpp
+@@ -6,6 +6,8 @@
+ #include "Packages/Engine/Actors/USpawnNotify.h"
+ #include "Packages/Engine/Actors/Info/ULevelInfo.h"
+ #include "Packages/Engine/Actors/Info/UGameInfo.h"
++#include "Packages/Engine/Actors/Info/UMutator.h"
++#include "Packages/Engine/Actors/Inventory/UWeapon.h"
+ #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
+ #include "Packages/Engine/Resources/Level/ULevel.h"
+ #include "Packages/Engine/Resources/Level/UModel.h"
+@@ -15,6 +17,38 @@
+ #include "VM/ScriptCall.h"
+ #include "VM/Frame.h"
+ 
++namespace
++{
++	// Hides the mods behind the game's own base mutator while an actor starts up.
++	struct MutatorBypass
++	{
++		explicit MutatorBypass(UGameInfo* game)
++		{
++			constexpr size_t missing = ~(size_t)0;
++			if (!game || PropOffsets_GameInfo.BaseMutator.DataOffset == missing || PropOffsets_Mutator.NextMutator.DataOffset == missing)
++				return;
++			base = game->BaseMutator();
++			if (base)
++			{
++				next = base->NextMutator();
++				base->NextMutator() = nullptr;
++			}
++		}
++		~MutatorBypass()
++		{
++			if (base)
++				base->NextMutator() = next;
++		}
++		MutatorBypass(const MutatorBypass&) = delete;
++		MutatorBypass& operator=(const MutatorBypass&) = delete;
++
++		UMutator* base = nullptr;
++		UMutator* next = nullptr;
++	};
++}
++
++bool UActor::SpawnUnswapped = false;
++
+ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std::optional<NameString> SpawnTag, std::optional<vec3> SpawnLocation, std::optional<Rotator> SpawnRotation)
+ {
+ 	if (!SpawnClass || SpawnClass->ClsFlags & ClassFlags::Abstract)
+@@ -23,6 +57,13 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
+ 		return nullptr;
+ 	}
+ 
++	// A weapon creating its own ammo needs exactly that class. Weapon mutators used to swap it for
++	// another gun's ammo, which left the weapon with None (e.g. AKcoop2 guns with UTWeapons on).
++	UWeapon* spawningWeapon = UObject::TryCast<UWeapon>(this);
++	const bool ownAmmo = spawningWeapon && spawningWeapon->AmmoName() == SpawnClass;
++	const bool unswapped = ownAmmo || SpawnUnswapped;
++	SpawnUnswapped = false;
++
+ 	vec3 location = SpawnLocation ? *SpawnLocation : Location();
+ 	Rotator rotation = SpawnRotation ? *SpawnRotation : Rotation();
+ 
+@@ -33,7 +74,12 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
+ 	if (bCollideWorld || bCollideWhenPlacing)
+ 	{
+ 		auto result = CheckLocation(location, radius, height, bCollideWorld || bCollideWhenPlacing);
+-		if (!result.first)
++		if (!result.first && ownAmmo)
++		{
++			// It goes straight into the inventory, so it does not need room in the world.
++			result.second = location;
++		}
++		else if (!result.first)
+ 		{
+ 			LogMessage("Could not find usable location when trying to spawn: " + SpawnClass->Name.ToString());
+ 			return nullptr;
+@@ -67,7 +113,10 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
+ 	if (Level()->bBegunPlay())
+ 	{
+ 		CallEvent(actor, EventName::Spawned);
+-		CallEvent(actor, EventName::PreBeginPlay);
++		{
++			MutatorBypass bypass(unswapped ? Level()->Game() : nullptr);
++			CallEvent(actor, EventName::PreBeginPlay);
++		}
+ 		CallEvent(actor, EventName::BeginPlay);
+ 
+ 		if (actor->bDeleteMe())
 diff --git a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h
-index e214ff8..39a5321 100644
+index e214ff8..26fff0e 100644
 --- a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h
 +++ b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h
-@@ -575,6 +575,7 @@ public:
+@@ -379,6 +379,8 @@ class UActor : public UObject
+ public:
+ 	using UObject::UObject;
+ 
++	// Set right before Spawn to stop mutators from swapping the next actor for another class.
++	static bool SpawnUnswapped;
+ 	UActor* Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std::optional<NameString> SpawnTag, std::optional<vec3> SpawnLocation, std::optional<Rotator> SpawnRotation);
+ 	bool Destroy();
+ 	void InitBase();
+@@ -575,6 +577,7 @@ public:
  	struct
  	{
  		bool NeedsUpdate = true;
@@ -1724,7 +1830,7 @@ index 5a62bec..633e932 100644
  }
  
 diff --git a/src/SurrealEngine/SurrealEngine/VM/Frame.cpp b/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
-index a5fac40..e30a005 100644
+index a5fac40..2b47244 100644
 --- a/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
 +++ b/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
 @@ -39,6 +39,7 @@ void Frame::SetState(UStruct* func)
@@ -1749,8 +1855,83 @@ index a5fac40..e30a005 100644
  	if (!instance)
  	{
  		LogMessage("Accessed None when calling " + func->Name.ToString());
+@@ -517,7 +525,11 @@ ExpressionEvalResult Frame::Run()
+ 	while (true)
+ 	{
+ 		if (StatementIndex >= Func->Code->Statements.size())
+-			ThrowException("Unexpected end of code statements");
++		{
++			LogMessage("Unexpected end of code statements in " + Object->Name.ToString() + "." + Func->Name.ToString());
++			LatentState = LatentRunState::Stop;
++			return {};
++		}
+ 
+ 		// Note: GotoState may change StatementIndex (jump to a different location) so we have to increment the index before executing the statement
+ 		size_t curStatementIndex = StatementIndex;
+@@ -582,7 +594,24 @@ ExpressionEvalResult Frame::Run()
+ 
+ 		Expression* statement = Func->Code->Statements[curStatementIndex];
+ 		//ExpressionEvalResult result = ExpressionEvaluator::Eval(statement, Object, Object, Variables);
+-		ExpressionEvalResult result = RunExpr(statement, Object, Object, Variables);
++		ExpressionEvalResult result;
++		try
++		{
++			result = RunExpr(statement, Object, Object, Variables);
++		}
++		catch (const std::exception& e)
++		{
++			// One broken script (a mod's, usually) used to close the whole game. Give up on this
++			// function only: the caller gets a default value and carries on. RunExpr has already
++			// put the VM stack back, and state code resumes at its next statement.
++			static int scriptErrorLogs = 0;
++			if (scriptErrorLogs++ < 100)
++				LogMessage(std::string("Script function stopped: ") + e.what());
++			ExceptionText.clear();
++			if (!RunDebugger)
++				RunState = FrameRunState::Running;
++			return {};
++		}
+ 		if (!Func)
+ 			return result;
+ 		switch (result.Result)
+@@ -658,7 +687,10 @@ ExpressionEvalResult Frame::Run()
+ 			return result;
+ 		case StatementResult::Iterator:
+ 			if (!result.Iter)
+-				ThrowException("Iterator statement without an iterator in " + Object->Name.ToString() + "." + Func->Name.ToString());
++			{
++				LogMessage("Iterator statement without an iterator in " + Object->Name.ToString() + "." + Func->Name.ToString());
++				return {};
++			}
+ 			Iterators.push_back(std::move(result.Iter));
+ 			Iterators.back()->StartStatementIndex = curStatementIndex + 1;
+ 			Iterators.back()->EndStatementIndex = Func->Code->FindStatementIndex(result.JumpAddress);
+@@ -669,7 +701,10 @@ ExpressionEvalResult Frame::Run()
+ 			break;
+ 		case StatementResult::IteratorNext:
+ 			if (Iterators.empty())
+-				ThrowException("Iterator next statement without an iterator in " + Object->Name.ToString() + "." + Func->Name.ToString());
++			{
++				LogMessage("Iterator next statement without an iterator in " + Object->Name.ToString() + "." + Func->Name.ToString());
++				return {};
++			}
+ 			if (Iterators.back()->Next())
+ 				StatementIndex = Iterators.back()->StartStatementIndex;
+ 			else
+@@ -677,7 +712,10 @@ ExpressionEvalResult Frame::Run()
+ 			break;
+ 		case StatementResult::IteratorPop:
+ 			if (Iterators.empty())
+-				ThrowException("Iterator pop statement without an iterator in " + Object->Name.ToString() + "." + Func->Name.ToString());
++			{
++				LogMessage("Iterator pop statement without an iterator in " + Object->Name.ToString() + "." + Func->Name.ToString());
++				return {};
++			}
+ 			Iterators.pop_back();
+ 			break;
+ 		case StatementResult::AccessedNone:
 diff --git a/uwp/AppxManifest.xml b/uwp/AppxManifest.xml
-index b128687..61b39d6 100644
+index b128687..32ce0ac 100644
 --- a/uwp/AppxManifest.xml
 +++ b/uwp/AppxManifest.xml
 @@ -8,7 +8,7 @@
@@ -1758,7 +1939,7 @@ index b128687..61b39d6 100644
        Name="Rockso85.SurrealX"
        Publisher="CN=SurrealUWPDev"
 -      Version="1.0.0.0"
-+      Version="1.0.11.0"
++      Version="1.0.12.0"
        ProcessorArchitecture="x64" />
  
    <Properties>
