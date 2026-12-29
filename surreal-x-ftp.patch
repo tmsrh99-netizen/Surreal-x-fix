@@ -1,8 +1,18 @@
 diff --git a/README.md b/README.md
-index 372b761..8a14759 100644
+index 372b761..d635879 100644
 --- a/README.md
 +++ b/README.md
-@@ -57,6 +57,7 @@ without touching the console.
+@@ -17,7 +17,8 @@ loading, and any form of retail Store distribution — this is a Developer Mode
+ ## Requirements
+ 
+ - An Xbox One or Xbox Series console in **Developer Mode**. A retail console cannot install this.
+-- **Unreal Gold 226b**, the GOG release.
++- **Unreal Gold 226b**, the GOG release, or the same with OldUnreal's **227i** patch, which some mods need.
++  227j and 227k are experimental.
+ - A USB drive formatted **NTFS**.
+ - A Windows PC with the Windows SDK, which provides `WinAppDeployCmd.exe`.
+ 
+@@ -57,6 +58,7 @@ without touching the console.
  | X or right trigger | Fire |
  | Left trigger | Alt fire |
  | LB / RB | Previous / next weapon |
@@ -10,7 +20,7 @@ index 372b761..8a14759 100644
  | D-pad left / right | Inventory |
  | Y | Use inventory item |
  | View | Translator |
-@@ -64,14 +65,40 @@ without touching the console.
+@@ -64,14 +66,40 @@ without touching the console.
  
  Deadzone, look inversion, sensitivity, auto aim, auto weapon switch, crosshair, vibration,
  brightness, HUD scale, field of view, post processing, and music and sound volume all live in the
@@ -56,7 +66,7 @@ index 372b761..8a14759 100644
  
  ## Texture packs
  
-@@ -82,13 +109,24 @@ Unreal DirectX 11 renderer packs use:
+@@ -82,13 +110,24 @@ Unreal DirectX 11 renderer packs use:
  
  `Wall.BRIXK3` from `Ancient.utx` is therefore `Textures\Ancient\Wall\BRIXK3.dds`, exactly as the
  mod page describes. Base textures support DXT1/DXT3/DXT5, BC5, BC7 and uncompressed 32-bit DDS,
@@ -83,7 +93,7 @@ index 372b761..8a14759 100644
  
  Level geometry is lit the way the original engine lights it. At load, the zone's ambient plus every
 diff --git a/src/SurrealEngine/CMakeLists.txt b/src/SurrealEngine/CMakeLists.txt
-index 2108c3d..2ecd3a4 100644
+index 2108c3d..2d2c530 100644
 --- a/src/SurrealEngine/CMakeLists.txt
 +++ b/src/SurrealEngine/CMakeLists.txt
 @@ -40,6 +40,19 @@ set(SURREALCOMMON_SOURCES
@@ -114,7 +124,27 @@ index 2108c3d..2ecd3a4 100644
  	SurrealEngine/Render/VisibleDecal.h
  	SurrealEngine/Render/VisibleFrame.cpp
  	SurrealEngine/Render/VisibleFrame.h
-@@ -795,6 +809,12 @@ set(SURREALCOMMON_SOURCES
+@@ -145,6 +159,10 @@ set(SURREALCOMMON_SOURCES
+ 	SurrealEngine/Render/BspClipper.cpp
+ 	SurrealEngine/Render/BspClipper.h
+ 	SurrealEngine/VM/NativeFunc.cpp
++	SurrealEngine/VM/NewInstructions.cpp
++	SurrealEngine/VM/NewInstructions.h
++	SurrealEngine/VM/RunNewInstruction.cpp
++	SurrealEngine/VM/RunNewInstruction.h
+ 	SurrealEngine/VM/Frame.cpp
+ 	SurrealEngine/VM/ExpressionValue.h
+ 	SurrealEngine/VM/StructValue.h
+@@ -202,6 +220,8 @@ set(SURREALCOMMON_SOURCES
+ 	SurrealEngine/Native/NScriptedTexture.cpp
+ 	SurrealEngine/Native/NPawn.cpp
+ 	SurrealEngine/Native/NGameInfo.h
++	SurrealEngine/Native/N227.cpp
++	SurrealEngine/Native/N227.h
+ 	SurrealEngine/Native/NGameInfo.cpp
+ 	SurrealEngine/Native/NStatLogFile.h
+ 	SurrealEngine/Native/NWarpZoneInfo.cpp
+@@ -795,6 +815,12 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Light/LightActorTree.h
  	SurrealEngine/Light/LightEffect.cpp
  	SurrealEngine/Light/LightEffect.h
@@ -127,6 +157,19 @@ index 2108c3d..2ecd3a4 100644
  	SurrealEngine/Light/LightmapBuilder.cpp
  	SurrealEngine/Light/LightmapBuilder.h
  	SurrealEngine/Light/Shadowmap.cpp
+diff --git a/src/SurrealEngine/Docs/Status.md b/src/SurrealEngine/Docs/Status.md
+index 62a3028..059e13d 100644
+--- a/src/SurrealEngine/Docs/Status.md
++++ b/src/SurrealEngine/Docs/Status.md
+@@ -56,7 +56,7 @@ At the time of this writing, SurrealEngine can **detect** the following UE1 game
+ 
+ 227i version of the game also launches. Single player maps can be played, as well as botmatches. Some menu items may not work, and lots of new features (e.g. Emitters, Static Meshes) are not implemented.
+ 
+-227j patch isn't tested, while 227k_14 crashes immediately.
++227i also runs mods that need it. The functions it added to the scripts are there, except for bones, rigid bodies and drawing extras. For 227j and 227k, the engine finds out by itself how the new script instructions are stored (see VM/NewInstructions.h). That has only been tried with scripts compiled from OldUnreal's public source.
+ 
+ ### Known Bugs:
+ * [227*] Many new native functions/features are not yet implemented.
 diff --git a/src/SurrealEngine/SurrealEngine/Audio/AudioPlayer/AudioMixerImpl.cpp b/src/SurrealEngine/SurrealEngine/Audio/AudioPlayer/AudioMixerImpl.cpp
 index 79d3dca..68dc87f 100644
 --- a/src/SurrealEngine/SurrealEngine/Audio/AudioPlayer/AudioMixerImpl.cpp
@@ -153,6 +196,84 @@ index 79d3dca..68dc87f 100644
  
  	ActiveSound s;
  	s.channel = channel;
+diff --git a/src/SurrealEngine/SurrealEngine/Commandlet/VM/DisassemblyCommandlet.cpp b/src/SurrealEngine/SurrealEngine/Commandlet/VM/DisassemblyCommandlet.cpp
+index 66ad52a..6633b72 100644
+--- a/src/SurrealEngine/SurrealEngine/Commandlet/VM/DisassemblyCommandlet.cpp
++++ b/src/SurrealEngine/SurrealEngine/Commandlet/VM/DisassemblyCommandlet.cpp
+@@ -725,22 +725,11 @@ void PrintExpression::Expr(FunctionArgumentsExpression* expr)
+ 	WriteRow("", name, "Function arguments");
+ }
+ 
+-void PrintExpression::Expr(ConstructExpression* expr)
++void PrintExpression::Expr(NewInstructionExpression* expr)
+ {
+-	WriteRow("Construct struct", name, expr->Struct->Name.ToString());
+-	int index = 0;
+-	for (auto arg : expr->Args)
+-	{
+-		if (arg.Name)
+-		{
+-			Print(console, "Arg['" + arg.Name->Name.ToString() + "']", arg.Value, depth + 1);
+-		}
+-		else
+-		{
+-			Print(console, "Arg[" + std::to_string(index) + "]", arg.Value, depth + 1);
+-		}
+-		index++;
+-	}
++	WriteRow("227 instruction", name, std::to_string((int)expr->Instruction));
++	for (size_t i = 0; i < expr->Args.size(); i++)
++		Print(console, "Arg[" + std::to_string(i) + "]", expr->Args[i], depth + 1);
+ }
+ 
+ std::string PrintExpression::GetFullFuncName(UFunction* func)
+@@ -1403,18 +1392,15 @@ void PrintPrettyExpression::Expr(FunctionArgumentsExpression* expr)
+ 	writeOutput("function arguments");
+ }
+ 
+-void PrintPrettyExpression::Expr(ConstructExpression* expr)
++void PrintPrettyExpression::Expr(NewInstructionExpression* expr)
+ {
+-	writeOutput("construct " + expr->Struct->Name.ToString() + "(");
+-	int index = 0;
+-	for (auto arg : expr->Args)
++	static const char* const names[] = { "construct", "mapkey", "eat", "const", "isvalid", "array", "each", "eachkey", "has", "remove", "empty", "any", "choose", "delete" };
++	writeOutput(std::string(names[(int)expr->Instruction]) + (expr->Operation >= 0 ? std::to_string(expr->Operation) : std::string()) + (expr->Struct ? " " + expr->Struct->Name.ToString() : std::string()) + "(");
++	for (size_t i = 0; i < expr->Args.size(); i++)
+ 	{
+-		if (index != 0)
++		if (i != 0)
+ 			writeOutput(", ");
+-		if (arg.Name)
+-			writeOutput(arg.Name->Name.ToString() + ": ");
+-		Print(writeOutput, arg.Value);
+-		index++;
++		expr->Args[i]->Visit(this);
+ 	}
+ 	writeOutput(")");
+ }
+diff --git a/src/SurrealEngine/SurrealEngine/Commandlet/VM/DisassemblyCommandlet.h b/src/SurrealEngine/SurrealEngine/Commandlet/VM/DisassemblyCommandlet.h
+index c643f8b..dcafc97 100644
+--- a/src/SurrealEngine/SurrealEngine/Commandlet/VM/DisassemblyCommandlet.h
++++ b/src/SurrealEngine/SurrealEngine/Commandlet/VM/DisassemblyCommandlet.h
+@@ -112,7 +112,7 @@ private:
+ 	void Expr(GlobalFunctionExpression* expr) override;
+ 	void Expr(NativeFunctionExpression* expr) override;
+ 	void Expr(FunctionArgumentsExpression* expr) override;
+-	void Expr(ConstructExpression* expr) override;
++	void Expr(NewInstructionExpression* expr) override;
+ 
+ 	void WriteRow(std::string type, std::string name, std::string value);
+ 
+@@ -219,7 +219,7 @@ private:
+ 	void Expr(GlobalFunctionExpression* expr) override;
+ 	void Expr(NativeFunctionExpression* expr) override;
+ 	void Expr(FunctionArgumentsExpression* expr) override;
+-	void Expr(ConstructExpression* expr) override;
++	void Expr(NewInstructionExpression* expr) override;
+ 
+ 	std::function<void(const std::string&)> writeOutput;
+ };
 diff --git a/src/SurrealEngine/SurrealEngine/Engine.cpp b/src/SurrealEngine/SurrealEngine/Engine.cpp
 index 17a4a6d..76bfc30 100644
 --- a/src/SurrealEngine/SurrealEngine/Engine.cpp
@@ -3381,6 +3502,72 @@ index 5e5ecab..6be2edf 100644
  	void UpdateConsoleOverlay(const ConsoleGamepadState& pad);
  	void CloseConsoleOverlay();
  	void DrawConsoleMenuOverlay(RenderSubsystem& render);
+diff --git a/src/SurrealEngine/SurrealEngine/GameFolder.cpp b/src/SurrealEngine/SurrealEngine/GameFolder.cpp
+index 11a443e..51ec57f 100644
+--- a/src/SurrealEngine/SurrealEngine/GameFolder.cpp
++++ b/src/SurrealEngine/SurrealEngine/GameFolder.cpp
+@@ -1,5 +1,7 @@
+ 
+ #include "Precomp.h"
++#include <fstream>
++#include <iterator>
+ #include "GameFolder.h"
+ #include "Utils/File.h"
+ #include "Utils/UTF16.h"
+@@ -70,6 +72,28 @@ GameLaunchInfo GameFolderSelection::GetLaunchInfo(int selectedGame)
+ 	return info;
+ }
+ 
++static std::pair<KnownUE1Games, std::string> GuessUnrealVersion(const std::string& path)
++{
++	const std::pair<KnownUE1Games, std::string> none(KnownUE1Games::UE1_GAME_NOT_FOUND, "");
++	std::error_code error;
++	const fs::path system = fs::path(path) / "System";
++	if (!fs::is_regular_file(system / "UnrealShare.u", error) || !fs::is_regular_file(system / "UPak.u", error) || fs::is_regular_file(system / "Botpack.u", error))
++		return none;
++
++	std::ifstream file(system / "Core.u", std::ios::binary);
++	const std::string core((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
++	const auto has = [&](const char* name) { return core.find(name) != std::string::npos; };
++	if (core.empty())
++		return none;
++	if (has("ObjectArchetype"))
++		return { KnownUE1Games::UNREALGOLD_227k_14, "Unreal.exe" };
++	if (has("ScriptHook"))
++		return { KnownUE1Games::UNREALGOLD_227j, "Unreal.exe" };
++	if (has("QuatVRotate") || has("Array_Size"))
++		return { KnownUE1Games::UNREALGOLD_227i, "Unreal.exe" };
++	return { KnownUE1Games::UNREALGOLD_226b, "Unreal.exe" };
++}
++
+ GameLaunchInfo GameFolderSelection::ExamineFolder(const std::string& path)
+ {
+ 	GameLaunchInfo info;
+@@ -79,6 +103,11 @@ GameLaunchInfo GameFolderSelection::ExamineFolder(const std::string& path)
+ 
+ 	auto ue1_game = FindUE1GameInPath(path);
+ 
++	// OldUnreal keeps releasing builds of 227, and there are copies of the game with a different
++	// Unreal.exe. The scripts tell just as well which version it is.
++	if (ue1_game.first == KnownUE1Games::UE1_GAME_NOT_FOUND)
++		ue1_game = GuessUnrealVersion(path);
++
+ 	if (ue1_game.first != KnownUE1Games::UE1_GAME_NOT_FOUND)
+ 	{
+ 		info.gameRootFolder = path;
+diff --git a/src/SurrealEngine/SurrealEngine/GameFolder.h b/src/SurrealEngine/SurrealEngine/GameFolder.h
+index 9dbedb3..e6bd1db 100644
+--- a/src/SurrealEngine/SurrealEngine/GameFolder.h
++++ b/src/SurrealEngine/SurrealEngine/GameFolder.h
+@@ -15,7 +15,7 @@ struct GameLaunchInfo
+ 	bool IsUnreal1() const { return gameExecutableName == "Unreal"; }
+ 	bool IsUnreal1_226() const { return IsUnreal1() && gameVersion == 226; }
+ 	bool IsUnreal1_227() const { return IsUnreal1() && gameVersion == 227; }
+-	bool IsUnreal1_227k() const { return IsUnreal1_227() && gameSubVersion == 11; }
++	bool IsUnreal1_227k() const { return IsUnreal1_227() && gameSubVersion >= 10; } // 227j as well, they differ little
+ 	bool IsUnrealTournament() const { return gameExecutableName == "UnrealTournament" || gameExecutableName == "ut-bin" || gameExecutableName == "ut-bin-x86" || gameExecutableName == "ut-amd64" || gameExecutableName == "ut-bin-x64"; }
+ 	bool IsUnrealTournament_469() const { return IsUnrealTournament() && gameVersion == 469; }
+ 	bool IsDeusEx() const { return gameExecutableName == "DeusEx"; }
 diff --git a/src/SurrealEngine/SurrealEngine/Light/DynamicShadows.cpp b/src/SurrealEngine/SurrealEngine/Light/DynamicShadows.cpp
 new file mode 100644
 index 0000000..356262c
@@ -6170,8 +6357,498 @@ index e55297c..1cfafae 100644
  	static vec4 leftFrustumPlane(const mat4& matrix);
  	static vec4 rightFrustumPlane(const mat4& matrix);
  	static vec4 topFrustumPlane(const mat4& matrix);
+diff --git a/src/SurrealEngine/SurrealEngine/Native/N227.cpp b/src/SurrealEngine/SurrealEngine/Native/N227.cpp
+new file mode 100644
+index 0000000..3fc0fa1
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/Native/N227.cpp
+@@ -0,0 +1,372 @@
++
++#include "Precomp.h"
++#include "N227.h"
++#include "Engine.h"
++#include "Package/PackageManager.h"
++#include "Packages/Core/UClass.h"
++#include "Packages/Engine/Actors/UActor.h"
++#include "Packages/Engine/Actors/Info/ULevelInfo.h"
++#include "Packages/Engine/Actors/Info/UZoneInfo.h"
++#include "Packages/Engine/Actors/Info/UWarpZoneInfo.h"
++#include "Packages/Engine/Actors/Pawn/UPawn.h"
++#include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
++#include "Packages/Engine/Actors/Inventory/UInventory.h"
++#include "Packages/Engine/Resources/Level/ULevel.h"
++#include "Packages/Engine/UViewport.h"
++#include "Packages/Engine/Subsystems/UGameEngine.h"
++#include "Utils/Logger.h"
++#include "VM/Iterator.h"
++#include "VM/NativeFunc.h"
++#include "VM/ScriptCall.h"
++#include <cmath>
++
++namespace
++{
++	UActor* AsActor(UObject* object) { return UObject::TryCast<UActor>(object); }
++	UActor* AsActor(const std::optional<UObject*>& object) { return object ? UObject::TryCast<UActor>(*object) : nullptr; }
++
++	bool Alive(UActor* actor) { return actor && !actor->bDeleteMe(); }
++
++	/////////////////////////////////////////////////////////////////////////
++	// Pawn
++
++	class InventoryIterator : public Iterator
++	{
++	public:
++		InventoryIterator(UActor* owner, UObject* baseClass, bool exact, UObject** out) : Out(out)
++		{
++			// The loop's body may well drop or destroy what it is given, so the list is made first.
++			int guard = 0;
++			for (UInventory* item = owner->Inventory(); item && guard < 2000; item = item->Inventory(), guard++)
++			{
++				if (!baseClass || (exact ? item->Class == baseClass : item->IsA(baseClass->Name)))
++					Items.push_back(item);
++			}
++		}
++
++		bool Next() override
++		{
++			while (Index < Items.size())
++			{
++				UActor* item = Items[Index++];
++				if (Alive(item))
++				{
++					*Out = item;
++					return true;
++				}
++			}
++			*Out = nullptr;
++			return false;
++		}
++
++	private:
++		Array<UActor*> Items;
++		size_t Index = 0;
++		UObject** Out = nullptr;
++	};
++
++	void AllInventory(UObject* Self, UObject* BaseClass, UObject*& Inv, std::optional<bool> bExactClass)
++	{
++		Frame::CreatedIterator = std::make_unique<InventoryIterator>(UObject::Cast<UActor>(Self), BaseClass, bExactClass && *bExactClass, &Inv);
++	}
++
++	/////////////////////////////////////////////////////////////////////////
++	// Actor
++
++	void SendEvent(EventName name, UObject* self, const NameString& action, const std::optional<UObject*>& other, const std::optional<UObject*>& instigator)
++	{
++		if (action.IsNone())
++			return;
++		UActor* source = AsActor(other);
++		UObject* pawn = instigator && *instigator ? *instigator : AsActor(self) ? AsActor(self)->Instigator() : nullptr;
++		Array<UActor*> targets;
++		for (UActor* actor : engine->Level->Actors)
++		{
++			if (actor && actor->Tag() == action)
++				targets.push_back(actor);
++		}
++		for (UActor* actor : targets)
++		{
++			if (Alive(actor))
++				CallEvent(actor, name, { ExpressionValue::ObjectValue(source), ExpressionValue::ObjectValue(pawn) });
++		}
++	}
++
++	void TriggerEvent(UObject* Self, const NameString& Action, std::optional<UObject*> Other, std::optional<UObject*> EventInstigator)
++	{
++		SendEvent(EventName::Trigger, Self, Action, Other, EventInstigator);
++	}
++
++	void UnTriggerEvent(UObject* Self, const NameString& Action, std::optional<UObject*> Other, std::optional<UObject*> EventInstigator)
++	{
++		SendEvent(EventName::UnTrigger, Self, Action, Other, EventInstigator);
++	}
++
++	void Hurt(UActor* self, float amount, float radius, const NameString& kind, float momentum, const vec3& center, bool projectile)
++	{
++		// The same as the script function of older versions, which must not start itself over
++		static int depth = 0;
++		if (depth > 4 || radius <= 0.0f)
++			return;
++		depth++;
++		const Array<UActor*> found = engine->Level->Collision.CollidingActors(center, radius);
++		for (UActor* victim : found)
++		{
++			if (!Alive(victim) || victim == self)
++				continue;
++			const vec3 away = victim->Location() - center;
++			const float distance = std::max(1.0f, length(away));
++			const vec3 direction = away * (1.0f / distance);
++			const float scale = 1.0f - std::max(0.0f, (distance - victim->CollisionRadius()) / radius);
++			if (scale <= 0.0f)
++				continue;
++			vec3 hitLocation, hitNormal;
++			// Walls protect, except from what goes off right beside someone.
++			if (distance > victim->CollisionRadius() + (projectile ? 30.0f : 10.0f) && !self->FastTrace(victim->Location(), center))
++				continue;
++			CallEvent(victim, "TakeDamage", {
++				ExpressionValue::IntValue((int)(scale * amount)),
++				ExpressionValue::ObjectValue(self->Instigator()),
++				ExpressionValue::VectorValue(victim->Location() - direction * (0.5f * (victim->CollisionHeight() + victim->CollisionRadius()))),
++				ExpressionValue::VectorValue(direction * (scale * momentum)),
++				ExpressionValue::NameValue(kind) });
++		}
++		depth--;
++	}
++
++	void HurtRadius(UObject* Self, float DamageAmount, float DamageRadius, const NameString& DamageName, float Momentum, const vec3& HitLocation)
++	{
++		Hurt(UObject::Cast<UActor>(Self), DamageAmount, DamageRadius, DamageName, Momentum, HitLocation, false);
++	}
++
++	void HurtRadiusProj(UObject* Self, float DamageAmount, float DamageRadius, const NameString& DamageName, float Momentum, const vec3& HitLocation)
++	{
++		Hurt(UObject::Cast<UActor>(Self), DamageAmount, DamageRadius, DamageName, Momentum, HitLocation, true);
++	}
++
++	vec3 SizeOf(UActor* self, const std::optional<vec3>& extent)
++	{
++		return extent ? *extent : vec3(self->CollisionRadius(), self->CollisionRadius(), self->CollisionHeight());
++	}
++
++	void PointCheck(UObject* Self, const vec3& Point, vec3& HitNormal, std::optional<bool> bBlockingActors, std::optional<vec3> Extent, std::optional<int> TraceFlags, UObject*& ReturnValue)
++	{
++		UActor* self = UObject::Cast<UActor>(Self);
++		const vec3 size = SizeOf(self, Extent);
++		ReturnValue = nullptr;
++		if (!self->CheckLocation(Point, size.x, size.z, true).first)
++		{
++			ReturnValue = self->Level();
++			return;
++		}
++		if (!(bBlockingActors ? *bBlockingActors : (bool)self->bBlockActors()))
++			return;
++		for (UActor* other : engine->Level->Collision.CollidingActors(Point, size.x + size.z))
++		{
++			if (!Alive(other) || other == self || !other->bBlockActors())
++				continue;
++			const vec3 between = Point - other->Location();
++			if (std::hypot(between.x, between.y) < size.x + other->CollisionRadius() && std::abs(between.z) < size.z + other->CollisionHeight())
++			{
++				ReturnValue = other;
++				return;
++			}
++		}
++	}
++
++	void FindSpot(UObject* Self, vec3& Point, std::optional<bool> bBlockingActors, std::optional<vec3> Extent, BitfieldBool& ReturnValue)
++	{
++		UActor* self = UObject::Cast<UActor>(Self);
++		const vec3 size = SizeOf(self, Extent);
++		const auto result = self->CheckLocation(Point, size.x, size.z, true);
++		if (result.first)
++			Point = result.second;
++		ReturnValue = result.first;
++	}
++
++	void CheckEncroachments(UObject* Self, BitfieldBool& ReturnValue) { ReturnValue = true; }
++
++	void IsBlockedBy(UObject* Self, UObject* Other, BitfieldBool& ReturnValue)
++	{
++		UActor* self = UObject::Cast<UActor>(Self);
++		UActor* other = AsActor(Other);
++		if (!other)
++			ReturnValue = false;
++		else if (UObject::TryCast<UPlayerPawn>(self) || UObject::TryCast<UPlayerPawn>(other))
++			ReturnValue = UObject::TryCast<UPlayerPawn>(other) ? (bool)self->bBlockPlayers() : (bool)other->bBlockPlayers();
++		else
++			ReturnValue = self->bBlockActors() && other->bBlockActors();
++	}
++
++	void CanReachPoint(UObject* Self, const vec3& Start, const vec3& End, float ColRadius, float ColHeight, float JumpZ, float XYSpeed, BitfieldBool& ReturnValue)
++	{
++		UActor* self = UObject::Cast<UActor>(Self);
++		const float gravity = std::max(1.0f, std::abs(self->Region().Zone ? self->Region().Zone->ZoneGravity().z : 950.0f));
++		const bool lowEnough = End.z - Start.z <= std::max(25.0f, JumpZ * JumpZ / (2.0f * gravity));
++		ReturnValue = lowEnough && self->FastTrace(End, Start);
++	}
++
++	void SetPendingTouch(UObject* Self, UObject* Other)
++	{
++		UActor* self = UObject::Cast<UActor>(Self);
++		UActor* other = AsActor(Other);
++		if (!other)
++			return;
++		int guard = 0;
++		for (UActor* waiting = other->PendingTouch(); waiting && guard < 100; waiting = waiting->PendingTouch(), guard++)
++		{
++			if (waiting == self)
++				return;
++		}
++		self->PendingTouch() = other->PendingTouch();
++		other->PendingTouch() = self;
++	}
++
++	void SuggestFallVelocity(UObject* Self, const vec3& Start, const vec3& End, float ZSpeed, float MaxXYSpeed, std::optional<float> BaseZSpeed, std::optional<vec3> Gravity, vec3& ReturnValue)
++	{
++		UActor* self = UObject::Cast<UActor>(Self);
++		const vec3 zone = Gravity ? *Gravity : self->Region().Zone ? self->Region().Zone->ZoneGravity() : vec3(0.0f, 0.0f, -950.0f);
++		const float gravity = std::max(1.0f, -zone.z);
++		const vec3 way = End - Start;
++		const float distance = std::hypot(way.x, way.y);
++		// High enough to get there, and long enough in the air for the speed along the ground
++		float rise = std::max(ZSpeed, way.z > 0.0f ? std::sqrt(2.0f * gravity * way.z) * 1.02f : 0.0f);
++		const auto airTime = [&](float up) { return (up + std::sqrt(std::max(up * up - 2.0f * gravity * way.z, 0.0f))) / gravity; };
++		if (MaxXYSpeed > 1.0f && distance > airTime(rise) * MaxXYSpeed)
++		{
++			const float time = distance / MaxXYSpeed;
++			rise = std::max(rise, way.z / time + 0.5f * gravity * time);
++		}
++		const float time = std::max(airTime(rise), 0.05f);
++		ReturnValue = vec3(way.x / time, way.y / time, rise + (BaseZSpeed ? *BaseZSpeed : 0.0f));
++	}
++
++	void GetRenderPosition(UObject* Self, vec3& Pos, Rotator& Dir)
++	{
++		Pos = UObject::Cast<UActor>(Self)->Location();
++		Dir = UObject::Cast<UActor>(Self)->Rotation();
++	}
++
++	void False(UObject* Self, BitfieldBool& ReturnValue) { ReturnValue = false; }
++	void True(UObject* Self, BitfieldBool& ReturnValue) { ReturnValue = true; }
++	void Nothing(UObject* Self) { }
++
++	// There are no levels inside of levels here, so nothing can be sent to one.
++	void SendToLevel(UObject* Self, UObject* LevelInfo, const vec3& P, std::optional<Rotator> R, BitfieldBool& ReturnValue)
++	{
++		UActor* self = UObject::Cast<UActor>(Self);
++		ReturnValue = LevelInfo && LevelInfo == self->Level() && self->SetLocation(P);
++		if (ReturnValue && R)
++			self->Rotation() = *R;
++	}
++
++	/////////////////////////////////////////////////////////////////////////
++	// LevelInfo, WarpZoneInfo, PlayerPawn, Engine, Object
++
++	void GetLocalPlayerPawn(UObject*& ReturnValue) { ReturnValue = engine->viewport ? engine->viewport->Actor() : nullptr; }
++	void GetLevelInfo(UObject*& ReturnValue) { ReturnValue = engine->LevelInfo; }
++	void GetSelectedObject(UObject* ObjType, UObject*& ReturnValue) { ReturnValue = nullptr; }
++
++	void FindLevel(UObject* Self, const NameString& LevelID, UObject*& ReturnValue)
++	{
++		ReturnValue = LevelID.IsNone() ? Self : nullptr;
++	}
++
++	void WarpBothCoords(UObject* Self, vec3& Loc, vec3& Vel, vec3& Accel, Rotator& R, vec3& ViewBob)
++	{
++		auto here = UObject::Cast<UWarpZoneInfo>(Self);
++		auto there = UObject::TryCast<UWarpZoneInfo>(here->OtherSideActor());
++		if (!there)
++			return;
++		// Directions are what is left between two warped points.
++		const vec3 from = Loc;
++		vec3 accelAt = Accel, bobAt = ViewBob;
++		Rotator unused = R;
++		here->UnWarp(Loc, Vel, R);
++		there->Warp(Loc, Vel, R);
++		vec3 dummy = from;
++		here->UnWarp(dummy, accelAt, unused);
++		there->Warp(dummy, accelAt, unused);
++		dummy = from;
++		here->UnWarp(dummy, bobAt, unused);
++		there->Warp(dummy, bobAt, unused);
++		Accel = accelAt;
++		ViewBob = bobAt;
++	}
++
++	void GetNegotiatedVersion(UObject* Self, std::optional<bool> FullName, int& ReturnValue) { ReturnValue = engine->LaunchInfo.gameVersion; }
++	void GetClientSubVersion(UObject* Self, int& ReturnValue) { ReturnValue = engine->LaunchInfo.gameSubVersion; }
++	void CanNetworkObject(UObject* Self, UObject* Other, BitfieldBool& ReturnValue) { ReturnValue = true; }
++	void GetCompileTime(UObject* Self, std::string& ReturnValue) { ReturnValue = __DATE__; }
++
++	void GetEngine(UObject*& ReturnValue) { ReturnValue = engine->gameengine; }
++
++	void EngineConsoleCommand(const std::string& Command, std::optional<bool> bPrintToLog, std::string& ReturnValue)
++	{
++		bool answered = false;
++		BitfieldBool found;
++		found.Set(answered);
++		if (engine->viewport && engine->viewport->Actor())
++			ReturnValue = engine->ConsoleCommand(engine->viewport->Actor(), Command, found);
++	}
++
++	void SanitizeString(UObject* Self, std::string& S)
++	{
++		for (char& c : S)
++		{
++			if ((unsigned char)c < 32 || c == '?' || c == '"' || c == '\\' || c == ',')
++				c = '_';
++		}
++	}
++
++	void GetLanguage(std::string& ReturnValue) { ReturnValue = "int"; }
++	void GetDisplayLanguage(const std::string& Language, std::string& ReturnValue) { ReturnValue = "English"; }
++
++	void RandRange(float Min, float Max, float& ReturnValue) { ReturnValue = Min + (Max - Min) * (std::rand() / (float)RAND_MAX); }
++}
++
++void N227::RegisterFunctions()
++{
++	RegisterVMNativeFunc_3("Pawn", "AllInventory", &AllInventory, 321);
++
++	RegisterVMNativeFunc_3("Actor", "TriggerEvent", &TriggerEvent, 0);
++	RegisterVMNativeFunc_3("Actor", "UnTriggerEvent", &UnTriggerEvent, 0);
++	RegisterVMNativeFunc_5("Actor", "HurtRadius", &HurtRadius, 0);
++	RegisterVMNativeFunc_5("Projectile", "HurtRadiusProj", &HurtRadiusProj, 0);
++	RegisterVMNativeFunc_6("Actor", "PointCheck", &PointCheck, 730);
++	RegisterVMNativeFunc_4("Actor", "FindSpot", &FindSpot, 731);
++	RegisterVMNativeFunc_2("Actor", "IsBlockedBy", &IsBlockedBy, 732);
++	RegisterVMNativeFunc_1("Actor", "CheckEncroachments", &CheckEncroachments, 285);
++	RegisterVMNativeFunc_7("Actor", "CanReachPoint", &CanReachPoint, 1716);
++	RegisterVMNativeFunc_1("Actor", "SetPendingTouch", &SetPendingTouch, 0);
++	RegisterVMNativeFunc_7("Actor", "SuggestFallVelocity", &SuggestFallVelocity, 0);
++	RegisterVMNativeFunc_2("Actor", "GetRenderPosition", &GetRenderPosition, 0);
++	RegisterVMNativeFunc_1("Actor", "HasMeshHitBoxes", &False, 0);
++	RegisterVMNativeFunc_4("Actor", "SendToLevel", &SendToLevel, 0);
++	RegisterVMNativeFunc_1("Actor", "AddToPackagesMap", &True, 1718);
++	RegisterVMNativeFunc_1("Actor", "IsInPackageMap", &True, 1719);
++	RegisterVMNativeFunc_0("Inventory", "AddToNavigation", &Nothing, 0);
++	RegisterVMNativeFunc_0("Inventory", "RemoveFromNavigation", &Nothing, 0);
++
++	RegisterVMNativeFunc_1("LevelInfo", "GetLocalPlayerPawn", &GetLocalPlayerPawn, 0);
++	RegisterVMNativeFunc_1("LevelInfo", "GetLevelInfo", &GetLevelInfo, 0);
++	RegisterVMNativeFunc_2("LevelInfo", "GetSelectedObject", &GetSelectedObject, 0);
++	RegisterVMNativeFunc_2("LevelInfo", "FindLevel", &FindLevel, 0);
++	RegisterVMNativeFunc_0("LevelInfo", "WakeUpLevel", &Nothing, 0);
++	RegisterVMNativeFunc_1("LevelInfo", "RigidBodiesEnabled", &False, 0);
++	RegisterVMNativeFunc_1("LevelInfo", "HasDownloaders", &False, 1706);
++	RegisterVMNativeFunc_5("WarpZoneInfo", "WarpBothCoords", &WarpBothCoords, 0);
++
++	RegisterVMNativeFunc_2("PlayerPawn", "GetNegotiatedVersion", &GetNegotiatedVersion, 0);
++	RegisterVMNativeFunc_1("PlayerPawn", "GetClientSubVersion", &GetClientSubVersion, 0);
++	RegisterVMNativeFunc_2("PlayerPawn", "CanNetworkObject", &CanNetworkObject, 0);
++	RegisterVMNativeFunc_1("PlayerPawn", "GetCompileTime", &GetCompileTime, 0);
++
++	RegisterVMNativeFunc_1("Engine", "GetEngine", &GetEngine, 0);
++	RegisterVMNativeFunc_3("Engine", "ConsoleCommand", &EngineConsoleCommand, 0);
++	RegisterVMNativeFunc_1("GameInfo", "SanitizeString", &SanitizeString, 0);
++
++	RegisterVMNativeFunc_1("Locale", "GetLanguage", &GetLanguage, 0);
++	RegisterVMNativeFunc_2("Locale", "GetDisplayLanguage", &GetDisplayLanguage, 0);
++	RegisterVMNativeFunc_3("Object", "RandRange", &RandRange, 0);
++}
+diff --git a/src/SurrealEngine/SurrealEngine/Native/N227.h b/src/SurrealEngine/SurrealEngine/Native/N227.h
+new file mode 100644
+index 0000000..1bcf651
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/Native/N227.h
+@@ -0,0 +1,9 @@
++#pragma once
++
++// What Unreal 227 added to the engine's script functions and mods for it rely on. The functions that
++// have a file of their own (Actor, Canvas, Object...) are there; these are the rest.
++class N227
++{
++public:
++	static void RegisterFunctions();
++};
+diff --git a/src/SurrealEngine/SurrealEngine/Native/N227Emitter.cpp b/src/SurrealEngine/SurrealEngine/Native/N227Emitter.cpp
+index df62ab1..eef5a84 100644
+--- a/src/SurrealEngine/SurrealEngine/Native/N227Emitter.cpp
++++ b/src/SurrealEngine/SurrealEngine/Native/N227Emitter.cpp
+@@ -10,8 +10,8 @@
+ 
+ void NXParticleEmitter::RegisterFunctions()
+ {
+-	RegisterVMNativeFunc_3("XParticleEmitter", "SetParticlesProps", &NXParticleEmitter::SetParticlesProps, 1770);
+-	RegisterVMNativeFunc_2("XParticleEmitter", "AllParticles", &NXParticleEmitter::AllParticles, 1771);
++	RegisterVMNativeFunc_2("XParticleEmitter", "SetParticlesProps", &NXParticleEmitter::SetParticlesProps, 1770);
++	RegisterVMNativeFunc_1("XParticleEmitter", "AllParticles", &NXParticleEmitter::AllParticles, 1771);
+ }
+ 
+ void NXParticleEmitter::AllParticles(UObject* Self, UObject*& OutActor)
+@@ -27,10 +27,10 @@ void NXParticleEmitter::SetParticlesProps(UObject* Self, std::optional<float> Sp
+ 
+ void NXEmitter::RegisterFunctions()
+ {
+-	RegisterVMNativeFunc_2("XEmitter", "SpawnParticles", &NXEmitter::SpawnParticles, 1766);
+-	RegisterVMNativeFunc_2("XEmitter", "SetMaxParticles", &NXEmitter::SetMaxParticles, 1767);
+-	RegisterVMNativeFunc_1("XEmitter", "Kill", &NXEmitter::Kill, 1768);
+-	RegisterVMNativeFunc_1("XEmitter", "EmTrigger", &NXEmitter::EmTrigger, 1769);
++	RegisterVMNativeFunc_1("XEmitter", "SpawnParticles", &NXEmitter::SpawnParticles, 1766);
++	RegisterVMNativeFunc_1("XEmitter", "SetMaxParticles", &NXEmitter::SetMaxParticles, 1767);
++	RegisterVMNativeFunc_0("XEmitter", "Kill", &NXEmitter::Kill, 1768);
++	RegisterVMNativeFunc_0("XEmitter", "EmTrigger", &NXEmitter::EmTrigger, 1769);
+ }
+ 
+ void NXEmitter::EmTrigger(UObject* Self)
+diff --git a/src/SurrealEngine/SurrealEngine/Native/NActor.cpp b/src/SurrealEngine/SurrealEngine/Native/NActor.cpp
+index 56b5fd9..7f00341 100644
+--- a/src/SurrealEngine/SurrealEngine/Native/NActor.cpp
++++ b/src/SurrealEngine/SurrealEngine/Native/NActor.cpp
+@@ -79,10 +79,16 @@ void NActor::RegisterFunctions()
+ 	else
+ 		RegisterVMNativeFunc_2("Actor", "SetPhysics", &NActor::SetPhysics_Deus, 3970);
+ 	RegisterVMNativeFunc_2("Actor", "SetRotation", &NActor::SetRotation, 299);
+-	RegisterVMNativeFunc_2("Actor", "SetTimer", &NActor::SetTimer, 280);
++	if (engine->LaunchInfo.IsUnreal1_227())
++		RegisterVMNativeFunc_4("Actor", "SetTimer", &NActor::SetTimer_U227, 280);
++	else
++		RegisterVMNativeFunc_2("Actor", "SetTimer", &NActor::SetTimer, 280);
+ 	RegisterVMNativeFunc_1("Actor", "Sleep", &NActor::Sleep, 256);
+ 	RegisterLatentAction(257, LatentRunState::Sleep);
+-	RegisterVMNativeFunc_6("Actor", "Spawn", &NActor::Spawn, 278);
++	if (engine->LaunchInfo.IsUnreal1_227())
++		RegisterVMNativeFunc_7("Actor", "Spawn", &NActor::Spawn_U227, 278);
++	else
++		RegisterVMNativeFunc_6("Actor", "Spawn", &NActor::Spawn, 278);
+ 	RegisterVMNativeFunc_2("Actor", "TouchingActors", &NActor::TouchingActors, 307);
+ 	if (engine->LaunchInfo.IsUnreal1_227())
+ 		RegisterVMNativeFunc_9("Actor", "Trace", &NActor::Trace_U227, 277);
+@@ -657,6 +663,21 @@ void NActor::SetTimer(UObject* Self, float NewTimerRate, bool bLoop)
+ 	SelfActor->bTimerLoop() = bLoop;
+ }
+ 
++void NActor::SetTimer_U227(UObject* Self, float NewTimerRate, bool bLoop, std::optional<NameString> InFunc, std::optional<UObject*> CallbackObject)
++{
++	if (InFunc && !InFunc->IsNone() && *InFunc != "Timer")
++		UObject::Cast<UActor>(Self)->SetNamedTimer(NewTimerRate, bLoop, *InFunc, CallbackObject ? *CallbackObject : nullptr);
++	else
++		SetTimer(Self, NewTimerRate, bLoop);
++}
++
++void NActor::Spawn_U227(UObject* Self, UObject* SpawnClass, std::optional<UObject*> SpawnOwner, std::optional<NameString> SpawnTag, std::optional<vec3> SpawnLocation, std::optional<Rotator> SpawnRotation, std::optional<UObject*> SpawnInstigator, UObject*& ReturnValue)
++{
++	UActor::SpawnInstigator = SpawnInstigator ? *SpawnInstigator : nullptr;
++	Spawn(Self, SpawnClass, SpawnOwner, SpawnTag, SpawnLocation, SpawnRotation, ReturnValue);
++	UActor::SpawnInstigator = nullptr;
++}
++
+ void NActor::Sleep(UObject* Self, float Seconds)
+ {
+ 	UActor* SelfActor = UObject::Cast<UActor>(Self);
+@@ -669,7 +690,7 @@ void NActor::Spawn(UObject* Self, UObject* SpawnClass, std::optional<UObject*> S
+ {
+ 	ReturnValue = UObject::Cast<UActor>(Self)->Spawn(
+ 		UObject::Cast<UClass>(SpawnClass),
+-		SpawnOwner ? std::optional<UActor*>(UObject::Cast<UActor>(*SpawnOwner)) : std::optional<UActor*>(),
++		SpawnOwner && *SpawnOwner ? std::optional<UActor*>(UObject::Cast<UActor>(*SpawnOwner)) : std::optional<UActor*>(),
+ 		SpawnTag,
+ 		SpawnLocation,
+ 		SpawnRotation);
+diff --git a/src/SurrealEngine/SurrealEngine/Native/NActor.h b/src/SurrealEngine/SurrealEngine/Native/NActor.h
+index 386719d..d3e9f3e 100644
+--- a/src/SurrealEngine/SurrealEngine/Native/NActor.h
++++ b/src/SurrealEngine/SurrealEngine/Native/NActor.h
+@@ -60,6 +60,8 @@ public:
+ 	static void SetPhysics(UObject* Self, uint8_t newPhysics);
+ 	static void SetRotation(UObject* Self, const Rotator& NewRotation, BitfieldBool& ReturnValue);
+ 	static void SetTimer(UObject* Self, float NewTimerRate, bool bLoop);
++	static void SetTimer_U227(UObject* Self, float NewTimerRate, bool bLoop, std::optional<NameString> InFunc, std::optional<UObject*> CallbackObject);
++	static void Spawn_U227(UObject* Self, UObject* SpawnClass, std::optional<UObject*> SpawnOwner, std::optional<NameString> SpawnTag, std::optional<vec3> SpawnLocation, std::optional<Rotator> SpawnRotation, std::optional<UObject*> SpawnInstigator, UObject*& ReturnValue);
+ 	static void Sleep(UObject* Self, float Seconds);
+ 	static void Spawn(UObject* Self, UObject* SpawnClass, std::optional<UObject*> SpawnOwner, std::optional<NameString> SpawnTag, std::optional<vec3> SpawnLocation, std::optional<Rotator> SpawnRotation, UObject*& ReturnValue);
+ 	static void Subtract_ColorColor(const Color& A, const Color& B, Color& ReturnValue);
 diff --git a/src/SurrealEngine/SurrealEngine/Native/NCanvas.cpp b/src/SurrealEngine/SurrealEngine/Native/NCanvas.cpp
-index 5dde6cb..728f689 100644
+index 5dde6cb..443550a 100644
 --- a/src/SurrealEngine/SurrealEngine/Native/NCanvas.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Native/NCanvas.cpp
 @@ -1,5 +1,6 @@
@@ -6181,7 +6858,62 @@ index 5dde6cb..728f689 100644
  #include "NCanvas.h"
  #include "VM/NativeFunc.h"
  #include "Engine.h"
-@@ -81,6 +82,8 @@ void NCanvas::DrawPortal(UObject* Self, int X, int Y, int Width, int Height, UOb
+@@ -7,6 +8,7 @@
+ #include "Packages/Engine/Resources/Level/UModel.h"
+ #include "Packages/Engine/Actors/UActor.h"
+ #include "Packages/Engine/UCanvas.h"
++#include "Packages/Core/UClass.h"
+ #include "Packages/Engine/UClient.h"
+ #include "Render/RenderSubsystem.h"
+ 
+@@ -36,31 +38,31 @@ void NCanvas::RegisterFunctions()
+ 	{
+ 		RegisterVMNativeFunc_3("Canvas", "Draw2DLine", &NCanvas::Draw2DLine_U227, 1750);
+ 		RegisterVMNativeFunc_3("Canvas", "Draw3DLine", &NCanvas::Draw3DLine_U227, 1751);
+-		RegisterVMNativeFunc_4("Canvas", "WorldToScreen", &NCanvas::WorldToScreen_U227, 1752);
+-		RegisterVMNativeFunc_3("Canvas", "ScreenToWorld", &NCanvas::ScreenToWorld_U227, 1753);
+-		RegisterVMNativeFunc_3("Canvas", "DrawPathNetwork", &NCanvas::DrawPathNetwork_U227, 1754);
+-		RegisterVMNativeFunc_5("Canvas", "DrawCircle", &NCanvas::DrawCircle_U227, 1755);
+-		RegisterVMNativeFunc_5("Canvas", "DrawBox", &NCanvas::DrawBox_U227, 1756);
++		RegisterVMNativeFunc_3("Canvas", "WorldToScreen", &NCanvas::WorldToScreen_U227, 1752);
++		RegisterVMNativeFunc_2("Canvas", "ScreenToWorld", &NCanvas::ScreenToWorld_U227, 1753);
++		RegisterVMNativeFunc_2("Canvas", "DrawPathNetwork", &NCanvas::DrawPathNetwork_U227, 1754);
++		RegisterVMNativeFunc_4("Canvas", "DrawCircle", &NCanvas::DrawCircle_U227, 1755);
++		RegisterVMNativeFunc_4("Canvas", "DrawBox", &NCanvas::DrawBox_U227, 1756);
+ 		RegisterVMNativeFunc_1("Canvas", "GetCameraCoords", &NCanvas::GetCameraCoords_U227, 1757);
+ 		if (engine->LaunchInfo.IsUnreal1_227k())
+ 			RegisterVMNativeFunc_6("Canvas", "SetTile3DOffset", &NCanvas::SetTile3DOffset_U227k, 1758);
+ 		else
+ 			RegisterVMNativeFunc_5("Canvas", "SetTile3DOffset", &NCanvas::SetTile3DOffset_U227, 1758);
+ 		// RegisterVMNativeFunc_5("Canvas", "DrawTris", &NCanvas::DrawTris_U227, 1746);
+-		RegisterVMNativeFunc_13("Canvas", "DrawRotatedTile", &NCanvas::DrawRotatedTile_U227, 1747);
++		RegisterVMNativeFunc_12("Canvas", "DrawRotatedTile", &NCanvas::DrawRotatedTile_U227, 1747);
+ 		RegisterVMNativeFunc_4("Canvas", "PushClipPlane", &NCanvas::PushClipPlane_U227, 1748);
+-		RegisterVMNativeFunc_1("Canvas", "PopClipPlane", &NCanvas::PopClipPlane_U227, 1749);
+-		RegisterVMNativeFunc_3("Canvas", "SetZTest", &NCanvas::SetZTest_U227, 1759);
+-		RegisterVMNativeFunc_3("Canvas", "PushCanvasScale", &NCanvas::PushCanvasScale_U227, 1762);
+-		RegisterVMNativeFunc_1("Canvas", "PopCanvasScale", &NCanvas::PopCanvasScale_U227, 1763);
+-		RegisterVMNativeFunc_3("Canvas", "SetCustomLighting", &NCanvas::SetCustomLighting_U227, 1774);
+-		RegisterVMNativeFunc_4("Canvas", "AddCustomLightSource", &NCanvas::AddCustomLightSource_U227, 1775);
+-		RegisterVMNativeFunc_1("Canvas", "ClearCustomLightSources", &NCanvas::ClearCustomLightSources_U227, 1776);
+-		RegisterVMNativeFunc_1("Canvas", "Reset", &NCanvas::Reset_U227, 0);
++		RegisterVMNativeFunc_0("Canvas", "PopClipPlane", &NCanvas::PopClipPlane_U227, 1749);
++		RegisterVMNativeFunc_2("Canvas", "SetZTest", &NCanvas::SetZTest_U227, 1759);
++		RegisterVMNativeFunc_2("Canvas", "PushCanvasScale", &NCanvas::PushCanvasScale_U227, 1762);
++		RegisterVMNativeFunc_0("Canvas", "PopCanvasScale", &NCanvas::PopCanvasScale_U227, 1763);
++		RegisterVMNativeFunc_2("Canvas", "SetCustomLighting", &NCanvas::SetCustomLighting_U227, 1774);
++		RegisterVMNativeFunc_3("Canvas", "AddCustomLightSource", &NCanvas::AddCustomLightSource_U227, 1775);
++		RegisterVMNativeFunc_0("Canvas", "ClearCustomLightSources", &NCanvas::ClearCustomLightSources_U227, 1776);
++		RegisterVMNativeFunc_0("Canvas", "Reset", &NCanvas::Reset_U227, 0);
+ 	}
+ 	if (engine->LaunchInfo.IsUnrealTournament_469())
+ 	{
+-		RegisterVMNativeFunc_9("Canvas", "CreateFont", &NCanvas::CreateFont_UT469, 0);
++		RegisterVMNativeFunc_8("Canvas", "CreateFont", &NCanvas::CreateFont_UT469, 0);
+ 		RegisterVMNativeFunc_1("Canvas", "GetDesktopDPI", &NCanvas::GetDesktopDPI_UT469, 0);
+ 	}
+ }
+@@ -81,6 +83,8 @@ void NCanvas::DrawPortal(UObject* Self, int X, int Y, int Width, int Height, UOb
  
  void NCanvas::DrawText(UObject* Self, const std::string& Text, std::optional<bool> CR)
  {
@@ -6190,7 +6922,7 @@ index 5dde6cb..728f689 100644
  	UCanvas* SelfCanvas = UObject::Cast<UCanvas>(Self);
  	float& orgX = SelfCanvas->OrgX();
  	float& orgY = SelfCanvas->OrgY();
-@@ -122,6 +125,8 @@ void NCanvas::DrawText(UObject* Self, const std::string& Text, std::optional<boo
+@@ -122,6 +126,8 @@ void NCanvas::DrawText(UObject* Self, const std::string& Text, std::optional<boo
  
  void NCanvas::DrawTextClipped(UObject* Self, const std::string& Text, std::optional<bool> bCheckHotKey)
  {
@@ -6199,7 +6931,7 @@ index 5dde6cb..728f689 100644
  	UCanvas* SelfCanvas = UObject::Cast<UCanvas>(Self);
  	float& orgX = SelfCanvas->OrgX();
  	float& orgY = SelfCanvas->OrgY();
-@@ -150,6 +155,8 @@ void NCanvas::DrawTextClipped(UObject* Self, const std::string& Text, std::optio
+@@ -150,6 +156,8 @@ void NCanvas::DrawTextClipped(UObject* Self, const std::string& Text, std::optio
  
  void NCanvas::DrawTile(UObject* Self, UObject* Tex, float XL, float YL, float U, float V, float UL, float VL)
  {
@@ -6208,7 +6940,7 @@ index 5dde6cb..728f689 100644
  	UCanvas* SelfCanvas = UObject::Cast<UCanvas>(Self);
  	float& orgX = SelfCanvas->OrgX();
  	float& orgY = SelfCanvas->OrgY();
-@@ -187,6 +194,8 @@ void NCanvas::DrawTile(UObject* Self, UObject* Tex, float XL, float YL, float U,
+@@ -187,6 +195,8 @@ void NCanvas::DrawTile(UObject* Self, UObject* Tex, float XL, float YL, float U,
  
  void NCanvas::DrawTileClipped(UObject* Self, UObject* Tex, float XL, float YL, float U, float V, float UL, float VL)
  {
@@ -6217,10 +6949,112 @@ index 5dde6cb..728f689 100644
  	UCanvas* SelfCanvas = UObject::Cast<UCanvas>(Self);
  	float& orgX = SelfCanvas->OrgX();
  	float& orgY = SelfCanvas->OrgY();
+@@ -383,7 +393,23 @@ void NCanvas::ClearCustomLightSources_U227(UObject* Self)
+ 
+ void NCanvas::Reset_U227(UObject* Self)
+ {
+-	LogUnimplemented("Canvas.Reset() [U227]");
++	UCanvas* canvas = UObject::Cast<UCanvas>(Self);
++	if (!canvas->PropertyData.Class)
++		return;
++	UCanvas* standard = canvas->PropertyData.Class->GetDefaultObject<UCanvas>();
++	canvas->Font() = standard->Font();
++	canvas->SpaceX() = standard->SpaceX();
++	canvas->SpaceY() = standard->SpaceY();
++	canvas->OrgX() = standard->OrgX();
++	canvas->OrgY() = standard->OrgY();
++	canvas->CurX() = standard->CurX();
++	canvas->CurY() = standard->CurY();
++	canvas->Style() = standard->Style();
++	canvas->DrawColor() = standard->DrawColor();
++	canvas->CurYL() = standard->CurYL();
++	canvas->bCenter() = false;
++	canvas->bNoSmooth() = false;
++	canvas->Z() = 1.0f;
+ }
+ 
+ void NCanvas::CreateFont_UT469(UObject* Self, uint8_t Font, int Size, bool Bold, bool Italic, bool Underlined, bool DPIScaled, bool Antialiased, UObject*& ReturnValue)
+diff --git a/src/SurrealEngine/SurrealEngine/Native/NGameInfo.cpp b/src/SurrealEngine/SurrealEngine/Native/NGameInfo.cpp
+index 122f79b..715702a 100644
+--- a/src/SurrealEngine/SurrealEngine/Native/NGameInfo.cpp
++++ b/src/SurrealEngine/SurrealEngine/Native/NGameInfo.cpp
+@@ -17,7 +17,7 @@ void NGameInfo::RegisterFunctions()
+ 
+ 	if (engine->LaunchInfo.IsUnreal1_227())
+ 	{
+-		RegisterVMNativeFunc_2("GameInfo", "GetNetworkNumber", &NGameInfo::GetNetworkNumber_U227, 0);
++		RegisterVMNativeFunc_1("GameInfo", "GetNetworkNumber", &NGameInfo::GetNetworkNumber_U227, 0);
+ 		RegisterVMNativeFunc_2("GameInfo", "LoadTravelInventory", &NGameInfo::LoadTravelInventory_U227, 920);
+ 		RegisterVMNativeFunc_2("GameInfo", "MakeColorCode", &NGameInfo::MakeColorCode_U227, 0);
+ 		RegisterVMNativeFunc_1("GameInfo", "StripColorCodes", &NGameInfo::StripColorCodes_U227, 0);
+diff --git a/src/SurrealEngine/SurrealEngine/Native/NLevelInfo.cpp b/src/SurrealEngine/SurrealEngine/Native/NLevelInfo.cpp
+index 8f27920..de02687 100644
+--- a/src/SurrealEngine/SurrealEngine/Native/NLevelInfo.cpp
++++ b/src/SurrealEngine/SurrealEngine/Native/NLevelInfo.cpp
+@@ -5,6 +5,8 @@
+ #include "Packages/Engine/Actors/Info/ULevelInfo.h"
+ #include "Utils/Logger.h"
+ #include "Engine.h"
++#include "Package/PackageManager.h"
++#include "Packages/Core/UClass.h"
+ 
+ void NLevelInfo::RegisterFunctions()
+ {
+@@ -14,23 +16,25 @@ void NLevelInfo::RegisterFunctions()
+ 	if (engine->LaunchInfo.IsUnreal1_227())
+ 	{
+ 		if (engine->LaunchInfo.IsUnreal1_227k())
+-			RegisterVMNativeFunc_4("LevelInfo", "GetLocZone", &NLevelInfo::GetLocZone_U227k, 1709);
++			RegisterVMNativeFunc_3("LevelInfo", "GetLocZone", &NLevelInfo::GetLocZone_U227k, 1709);
+ 		else
+-			RegisterVMNativeFunc_3("LevelInfo", "GetLocZone", &NLevelInfo::GetLocZone_U227, 1709);
+-		RegisterVMNativeFunc_3("LevelInfo", "AllocateObj", &NLevelInfo::AllocateObj_U227, 1710);
+-		RegisterVMNativeFunc_2("LevelInfo", "FreeObject", &NLevelInfo::FreeObject_U227, 1711);
++			RegisterVMNativeFunc_2("LevelInfo", "GetLocZone", &NLevelInfo::GetLocZone_U227, 1709);
++		RegisterVMNativeFunc_2("LevelInfo", "AllocateObj", &NLevelInfo::AllocateObj_U227, 1710);
++		RegisterVMNativeFunc_1("LevelInfo", "FreeObject", &NLevelInfo::FreeObject_U227, 1711);
+ 	}
+ }
+ 
+ void NLevelInfo::AllocateObj_U227(UObject* Self, UObject* ObjClass, UObject*& ReturnValue)
+ {
+-	LogUnimplemented("LevelInfo.AllocateObj() [U227]");
+-	ReturnValue = nullptr;
++	// 227 reuses objects to save time. Here every one is new, which looks the same to a script.
++	static int count = 0;
++	UClass* cls = UObject::TryCast<UClass>(ObjClass);
++	ReturnValue = cls ? engine->packages->GetTransientPackage()->NewObject(cls->Name.ToString() + "Pooled" + std::to_string(count++), cls, ObjectFlags::Transient) : nullptr;
+ }
+ 
+ void NLevelInfo::FreeObject_U227(UObject* Self, UObject* Obj)
+ {
+-	LogUnimplemented("LevelInfo.FreeObject() [U227]");
++	// Goes by itself once nobody refers to it
+ }
+ 
+ void NLevelInfo::GetAddressURL(UObject* Self, std::string& ReturnValue)
 diff --git a/src/SurrealEngine/SurrealEngine/Native/NObject.cpp b/src/SurrealEngine/SurrealEngine/Native/NObject.cpp
-index f423753..17d94ea 100644
+index f423753..fdc9a83 100644
 --- a/src/SurrealEngine/SurrealEngine/Native/NObject.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Native/NObject.cpp
+@@ -166,7 +166,7 @@ void NObject::RegisterFunctions()
+ 	RegisterVMNativeFunc_4("Object", "Smerp", &NObject::Smerp, 248);
+ 	RegisterVMNativeFunc_2("Object", "Sqrt", &NObject::Sqrt, 193);
+ 	RegisterVMNativeFunc_2("Object", "Square", &NObject::Square, 194);
+-	RegisterVMNativeFunc_0("Object", "StaticSaveConfig", &NObject::StaticSaveConfig, 0);
++	RegisterVMNativeFunc_1("Object", "StaticSaveConfig", &NObject::StaticSaveConfig, 0);
+ 	RegisterVMNativeFunc_3("Object", "SubtractEqual_ByteByte", &NObject::SubtractEqual_ByteByte, 136);
+ 	RegisterVMNativeFunc_3("Object", "SubtractEqual_FloatFloat", &NObject::SubtractEqual_FloatFloat, 185);
+ 	RegisterVMNativeFunc_3("Object", "SubtractEqual_IntInt", &NObject::SubtractEqual_IntInt, 162);
+@@ -221,7 +221,7 @@ void NObject::RegisterFunctions()
+ 		RegisterVMNativeFunc_2("Object", "FindObjectIndex", &NObject::FindObjectIndex_U227, 644);
+ 		RegisterVMNativeFunc_2("Object", "GetClassFlags", &NObject::GetClassFlags_U227, 649);
+ 		RegisterVMNativeFunc_2("Object", "GetDefaultObject", &NObject::GetDefaultObject_U227, 637);
+-		RegisterVMNativeFunc_2("Object", "GetParentClass", &NObject::GetParentClass_U227, 601);
++		RegisterVMNativeFunc_3("Object", "GetParentClass", &NObject::GetParentClass_U227, 601);
+ 		// RegisterVMNativeFunc_4("Object", "GetPerObjectNames", &NObject::GetPerObjectNames_U227, 0);
+ 		RegisterVMNativeFunc_1("Object", "GetUnitCoords", &NObject::GetUnitCoords_U227, 335);
+ 		RegisterVMNativeFunc_1("Object", "ImportFullProperties", &NObject::ImportFullProperties_U227, 0);
 @@ -681,6 +681,10 @@ void NObject::DynamicLoadObject(const std::string& ObjectName, UObject* ObjectCl
  			{
  				ReturnValue = engine->packages->GetPackage(packageName)->GetUObject(ObjectClass->Name, objectName);
@@ -6243,6 +7077,98 @@ index f423753..17d94ea 100644
  			catch (...)
  			{
  			}
+@@ -855,8 +863,7 @@ void NObject::GetClassFlags_U227(UObject* Class, int& ReturnValue)
+ 
+ void NObject::GetDefaultObject_U227(UObject* ObjClass, UObject*& ReturnValue)
+ {
+-	LogUnimplemented("Object.GetDefaultObject() [U227]");
+-	ReturnValue = nullptr;
++	ReturnValue = ObjClass; // the class holds the default values itself here
+ }
+ 
+ void NObject::GetEnum(UObject* E, int i, NameString& ReturnValue)
+@@ -1017,14 +1024,14 @@ void NObject::Lerp(float Alpha, float A, float B, float& ReturnValue)
+ 
+ void NObject::LerpRotation_U227(Rotator& Dest, Rotator& Src, float Alpha, Rotator& ReturnValue)
+ {
+-	LogUnimplemented("Object.LerpRotation() [U227]");
+-	ReturnValue = {};
++	// The short way round
++	const auto turn = [&](int to, int from) { return from + (int)((int16_t)(to - from) * Alpha); };
++	ReturnValue = Rotator(turn(Dest.Pitch, Src.Pitch), turn(Dest.Yaw, Src.Yaw), turn(Dest.Roll, Src.Roll));
+ }
+ 
+ void NObject::LerpVector_U227(vec3& Dest, vec3& Src, float Alpha, vec3& ReturnValue)
+ {
+-	LogUnimplemented("Object.LerpVector() [U227]");
+-	ReturnValue = {};
++	ReturnValue = Dest * Alpha + Src * (1.0f - Alpha);
+ }
+ 
+ void NObject::LessEqual_FloatFloat(float A, float B, BitfieldBool& ReturnValue)
+@@ -1311,8 +1318,23 @@ void NObject::Or_IntInt(int A, int B, int& ReturnValue)
+ 
+ void NObject::OrthoRotation(const vec3& X, const vec3& Y, const vec3& Z, Rotator& ReturnValue)
+ {
+-	Exception::Throw("Object.OrthoRotation");
+-	ReturnValue = {};
++	// Forward and up first, then the roll that brings the sideways axis in line
++	const vec3 forward = normalize(X);
++	ReturnValue = Rotator::FromVector(forward);
++	ReturnValue.Roll = 0;
++	vec3 x, y, z;
++	Coords::Rotation(ReturnValue).GetAxes(x, y, z);
++	ReturnValue.Roll = (int)(std::atan2(-dot(Y, z), dot(Y, y)) * (32768.0f / 3.14159265f)) & 0xffff;
++	Coords::Rotation(ReturnValue).GetAxes(x, y, z);
++	if (dot(y, Y) < 0.98f * length(Y))
++	{
++		Rotator other = ReturnValue;
++		other.Roll = -other.Roll & 0xffff;
++		vec3 x2, y2, z2;
++		Coords::Rotation(other).GetAxes(x2, y2, z2);
++		if (dot(y2, Y) > dot(y, Y))
++			ReturnValue = other;
++	}
+ }
+ 
+ void NObject::Percent_FloatFloat(float A, float B, float& ReturnValue)
+@@ -1452,7 +1474,6 @@ void NObject::SaveConfig(UObject* Self)
+ 
+ void NObject::SaveConfig_U227k(UObject* Self, std::optional<bool> bNoWriteINI)
+ {
+-	LogUnimplemented("Object.SaveConfig() [U227k - bNoWriteINI parameter not implemented]");
+ 	Self->SaveConfig();
+ }
+ 
+@@ -1468,8 +1489,9 @@ void NObject::Sin(float A, float& ReturnValue)
+ 
+ void NObject::SlerpRotation_U227(Rotator& Dest, Rotator& Src, float Alpha, Rotator& ReturnValue)
+ {
+-	LogUnimplemented("Object.SlerpRotation() [U227]");
+-	ReturnValue = Dest;
++	// The short way round
++	const auto turn = [&](int to, int from) { return from + (int)((int16_t)(to - from) * Alpha); };
++	ReturnValue = Rotator(turn(Dest.Pitch, Src.Pitch), turn(Dest.Yaw, Src.Yaw), turn(Dest.Roll, Src.Roll));
+ }
+ 
+ void NObject::Smerp(float Alpha, float A, float B, float& ReturnValue)
+diff --git a/src/SurrealEngine/SurrealEngine/Native/NPawn.cpp b/src/SurrealEngine/SurrealEngine/Native/NPawn.cpp
+index 62f26ed..ef3fd1b 100644
+--- a/src/SurrealEngine/SurrealEngine/Native/NPawn.cpp
++++ b/src/SurrealEngine/SurrealEngine/Native/NPawn.cpp
+@@ -73,6 +73,12 @@ void NPawn::RegisterFunctions()
+ void NPawn::AddPawn(UObject* Self)
+ {
+ 	UPawn* SelfPawn = UObject::Cast<UPawn>(Self);
++	// Twice in the list would make it go round in circles.
++	for (UPawn* cur = SelfPawn->Level()->PawnList(); cur; cur = cur->nextPawn())
++	{
++		if (cur == SelfPawn)
++			return;
++	}
+ 	SelfPawn->nextPawn() = SelfPawn->Level()->PawnList();
+ 	SelfPawn->Level()->PawnList() = SelfPawn;
+ }
 diff --git a/src/SurrealEngine/SurrealEngine/Native/NPlayerPawn.cpp b/src/SurrealEngine/SurrealEngine/Native/NPlayerPawn.cpp
 index 287956c..f919a4a 100644
 --- a/src/SurrealEngine/SurrealEngine/Native/NPlayerPawn.cpp
@@ -6446,8 +7372,21 @@ index bc96172..ec76733 100644
  	Array<NameString> GetKeys(const NameString& sectionName) const;
  	std::string GetValue(const NameString& sectionName, const NameString& keyName, const std::string& defaultValue = "", const int index = 0) const;
  	Array<std::string> GetValues(const NameString& sectionName, const NameString& keyName, const Array<std::string>& defaultValues = {}) const;
+diff --git a/src/SurrealEngine/SurrealEngine/Package/ObjectStream.h b/src/SurrealEngine/SurrealEngine/Package/ObjectStream.h
+index 1c5144c..1788062 100644
+--- a/src/SurrealEngine/SurrealEngine/Package/ObjectStream.h
++++ b/src/SurrealEngine/SurrealEngine/Package/ObjectStream.h
+@@ -57,6 +57,8 @@ public:
+ 		pos += bytes;
+ 	}
+ 
++	size_t BytesLeft() const { return size - pos; }
++
+ 	uint32_t Tell()
+ 	{
+ 		return (uint32_t)(startoffset + pos);
 diff --git a/src/SurrealEngine/SurrealEngine/Package/Package.cpp b/src/SurrealEngine/SurrealEngine/Package/Package.cpp
-index 78b0a27..095e05c 100644
+index 78b0a27..38ae870 100644
 --- a/src/SurrealEngine/SurrealEngine/Package/Package.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Package/Package.cpp
 @@ -1,10 +1,12 @@
@@ -6463,9 +7402,66 @@ index 78b0a27..095e05c 100644
  #include "Packages/Core/UObject.h"
  #include "Packages/Core/UClass.h"
  
-@@ -131,6 +133,10 @@ void Package::LoadExportObject(int index)
+@@ -104,6 +106,53 @@ UObject* Package::NewObject(const NameString& objname, UClass* objclass, ObjectF
+ 	Exception::Throw("Could not find the native class for " + objname.ToString());
+ }
+ 
++// What kind of thing a reference is to, without loading it. None if there is nothing like that.
++NameString Package::GetReferenceType(int ref)
++{
++	if (ref > 0 && (size_t)ref <= ExportTable.size())
++		return ExportTable[ref - 1].ObjClass == 0 ? NameString("Class") : GetExportClassName(ref - 1);
++	if (ref < 0 && (size_t)-(int64_t)ref <= ImportTable.size())
++		return GetName(ImportTable[-ref - 1].ClassName);
++	return {};
++}
++
++// Reads which variables Object has straight from the file, without making any object.
++void Package::ReadObjectLayout(int index)
++{
++	UClass::ObjectLayout.clear();
++	try
++	{
++		auto cls = OpenObjectStream(index, "Object", nullptr);
++		cls->ReadIndex(); // parent
++		cls->ReadIndex(); // next
++		cls->ReadIndex(); // script text
++		int child = cls->ReadIndex();
++		for (int guard = 0; child > 0 && (size_t)child <= ExportTable.size() && guard < 10000; guard++)
++		{
++			const ExportTableEntry& entry = ExportTable[child - 1];
++			const NameString type = entry.ObjClass < 0 ? GetName(GetImportEntry(entry.ObjClass)->ObjName) : entry.ObjClass > 0 ? GetName(ExportTable[entry.ObjClass - 1].ObjName) : NameString();
++			const std::string typeName = type.ToString();
++			auto field = OpenObjectStream(child - 1, GetName(entry.ObjName), nullptr);
++			if (!field->ReadName().IsNone())
++				throw std::runtime_error("unexpected properties");
++			field->ReadIndex(); // parent
++			const int next = field->ReadIndex();
++			if (typeName.size() > 8 && typeName.compare(typeName.size() - 8, 8, "Property") == 0)
++			{
++				if (type != "PointerProperty" && type != "ObjectProperty" && type != "ClassProperty" && type != "NameProperty" && type != "IntProperty")
++					throw std::runtime_error("unexpected " + typeName);
++				UClass::ObjectLayout.push_back({ type, GetName(entry.ObjName), std::max(field->ReadInt32() & 0xffff, 1) });
++			}
++			child = next;
++		}
++	}
++	catch (const std::exception& e)
++	{
++		LogMessage(std::string("Could not read what Object holds: ") + e.what());
++		UClass::ObjectLayout.clear();
++	}
++}
++
+ void Package::LoadExportObject(int index)
+ {
+ 	const ExportTableEntry* entry = &ExportTable[index];
+@@ -130,7 +179,13 @@ void Package::LoadExportObject(int index)
+ 		UClass* objbase = UObject::Cast<UClass>(GetUObject(entry->ObjBase));
  		if (!objbase && objname != "Object")
  			objbase = UObject::Cast<UClass>(Packages->GetPackage("Core")->GetUObject("Class", "Object"));
++		if (!objbase && objname == "Object" && Packages->IsUnreal1_227())
++			ReadObjectLayout(index);
  		auto obj = GC::Alloc<UClass>(objname, objbase, ExportTable[index].ObjFlags);
 +		// Needed while it loads. A class without functions or variables of its own never got it in
 +		// time, and spawning one ended the game.
@@ -6474,7 +7470,7 @@ index 78b0a27..095e05c 100644
  		ExportObjects[index] = obj;
  		ExportObjects[index]->DelayLoad.reset(new ObjectDelayLoad(this, index, objname, objbase, nullptr));
  		Packages->delayLoads.push_back(ExportObjects[index]);
-@@ -180,11 +186,29 @@ UObject* Package::GetUObject(int objref)
+@@ -180,11 +235,29 @@ UObject* Package::GetUObject(int objref)
  
  		NameString packageName = GetName(outerEntry->ObjName);
  
@@ -6504,7 +7500,7 @@ index 78b0a27..095e05c 100644
  		return obj;
  	}
  	else
-@@ -254,7 +278,7 @@ int Package::FindObjectReference(const NameString& className, const NameString&
+@@ -254,7 +327,7 @@ int Package::FindObjectReference(const NameString& className, const NameString&
  			}
  			else
  			{
@@ -6513,7 +7509,7 @@ index 78b0a27..095e05c 100644
  				if (classExport && className == GetName(classExport->ObjName))
  					return (int)index + 1;
  			}
-@@ -410,13 +434,15 @@ std::string Package::GetExportName(int objref)
+@@ -410,13 +483,15 @@ std::string Package::GetExportName(int objref)
  	if (objref <= 0)
  		return "None";
  
@@ -6534,8 +7530,38 @@ index 78b0a27..095e05c 100644
  	}
  
  	objname = Name.ToString() + '.' + objname;
+diff --git a/src/SurrealEngine/SurrealEngine/Package/Package.h b/src/SurrealEngine/SurrealEngine/Package/Package.h
+index 716b48b..f9d597b 100644
+--- a/src/SurrealEngine/SurrealEngine/Package/Package.h
++++ b/src/SurrealEngine/SurrealEngine/Package/Package.h
+@@ -31,6 +31,15 @@ public:
+ 	void Save(UObject* object = nullptr, const std::string& filename = {});
+ 
+ 	const NameString& GetName(int index) const;
++	int GetNameCount() const { return (int)NameTable.size(); }
++	std::unique_ptr<ObjectStream> OpenObjectStream(int index, const NameString& name, UClass* base);
++	NameString GetReferenceType(int ref);
++	int GetExportCount() const { return (int)ExportTable.size(); }
++	NameString GetExportClassName(int index)
++	{
++		const int type = ExportTable[index].ObjClass;
++		return type < 0 ? GetName(GetImportEntry(type)->ObjName) : type > 0 ? GetName(ExportTable[type - 1].ObjName) : NameString();
++	}
+ 	int GetVersion() const { return Version; }
+ 	NameString GetPackageName() const { return Name; }
+ 	std::string GetPackageFileName() const { return FileName; }
+@@ -51,8 +60,8 @@ private:
+ 	GCAllocation* Mark(GCAllocation* marklist) override;
+ 
+ 	void ReadTables();
+-	std::unique_ptr<ObjectStream> OpenObjectStream(int index, const NameString& name, UClass* base);
+ 	void LoadExportObject(int index);
++	void ReadObjectLayout(int index);
+ 
+ 	PackageManager* Packages = nullptr;
+ 	NameString Name;
 diff --git a/src/SurrealEngine/SurrealEngine/Package/PackageManager.cpp b/src/SurrealEngine/SurrealEngine/Package/PackageManager.cpp
-index 333a313..37d3977 100644
+index 333a313..1e9b3f1 100644
 --- a/src/SurrealEngine/SurrealEngine/Package/PackageManager.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Package/PackageManager.cpp
 @@ -1,6 +1,7 @@
@@ -6546,7 +7572,32 @@ index 333a313..37d3977 100644
  #include "Package.h"
  #include "PackageStream.h"
  #include "IniFile.h"
-@@ -545,6 +546,20 @@ void PackageManager::ScanPaths()
+@@ -251,6 +252,8 @@
+ #include "Native/NCanvas.h"
+ #include "Native/NCommandlet.h"
+ #include "Native/NConsole.h"
++#include "Native/N227.h"
++#include "VM/NewInstructions.h"
+ #include "Native/NDecal.h"
+ #include "Native/NGameInfo.h"
+ #include "Native/NLevelInfo.h"
+@@ -328,6 +331,15 @@ PackageManager::PackageManager(const GameLaunchInfo& launchInfo) : launchInfo(la
+ 	if (launchInfo.IsDeusEx())
+ 		ScanSaveInfos();
+ 
++	if (launchInfo.IsUnreal1_227())
++	{
++		for (const char* name : { "Core", "Engine", "UnrealShare" })
++		{
++			if (HasPackage(name))
++				ScriptLayout::Learn(GetPackage(name));
++		}
++	}
++
+ 	InitPropertyOffsets(this);
+ 
+ 	// File::write_all_text("C:\\Development\\UTNativeProps.txt", NativeObjExtractor::Run(this));
+@@ -545,6 +557,20 @@ void PackageManager::ScanPaths()
  		ScanFolder(finalPath.string(), filename.string());
  	}
  
@@ -6567,7 +7618,7 @@ index 333a313..37d3977 100644
  	if (IsKlingonHonorGuard())
  	{
  		for (const auto& dir_entry: fs::directory_iterator{gameSystemFolderPath})
-@@ -681,7 +696,7 @@ std::unique_ptr<IniFile> PackageManager::GetIniFile(NameString iniName)
+@@ -681,7 +707,7 @@ std::unique_ptr<IniFile> PackageManager::GetIniFile(NameString iniName)
  	if (iniName == "System")
  		return GetSystemIniFile();
  
@@ -6576,7 +7627,7 @@ index 333a313..37d3977 100644
  }
  
  std::unique_ptr<IniFile> PackageManager::GetUserIniFile()
-@@ -712,7 +727,19 @@ std::unique_ptr<IniFile>& PackageManager::LoadIniFile(NameString iniName)
+@@ -712,7 +738,19 @@ std::unique_ptr<IniFile>& PackageManager::LoadIniFile(NameString iniName)
  	if (!ini)
  	{
  		const auto iniFilePath = gameSystemFolderPath / (iniName.ToString() + ".ini");
@@ -6597,7 +7648,7 @@ index 333a313..37d3977 100644
  	}
  
  	return ini;
-@@ -816,15 +843,25 @@ void PackageManager::SaveAllIniFiles()
+@@ -816,15 +854,25 @@ void PackageManager::SaveAllIniFiles()
  {
  	for (auto& iniFile: iniFiles)
  	{
@@ -6630,6 +7681,58 @@ index 333a313..37d3977 100644
  	}
  }
  
+@@ -885,7 +933,7 @@ void PackageManager::LoadFileExtensions()
+ 
+ void PackageManager::LoadIntFiles()
+ {
+-	if (IsUnreal1_227k() || (IsUnrealTournament_469() && launchInfo.gameSubVersion >= 4))
++	if ((IsUnreal1_227() && launchInfo.gameSubVersion >= 10) || (IsUnrealTournament_469() && launchInfo.gameSubVersion >= 4))
+ 	{
+ 		LoadLocalizationFilesFromFolder(gameRootFolderPath / "SystemLocalized" / languageExtension, "." + languageExtension);
+ 		if (languageExtension != "int")
+@@ -899,11 +947,16 @@ void PackageManager::LoadIntFiles()
+ 
+ void PackageManager::LoadLocalizationFilesFromFolder(const fs::path& baseDir, const std::string& localeExt)
+ {
++	std::error_code folderError;
++	if (!fs::is_directory(baseDir, folderError))
++		return;
++	const std::string wanted = !localeExt.empty() && localeExt[0] == '.' ? localeExt : "." + localeExt;
++
+ 	for (const auto& dir_entry: fs::directory_iterator{baseDir})
+ 	{
+ 		try
+ 		{
+-			if (dir_entry.is_regular_file() && dir_entry.path().extension().string() == "." + localeExt)
++			if (dir_entry.is_regular_file() && NameString(dir_entry.path().extension().string()) == NameString(wanted))
+ 			{
+ 				const auto intFileName = dir_entry.path().filename();
+ 
+@@ -997,7 +1050,7 @@ std::string PackageManager::Localize(NameString packageName, const NameString& s
+ 			auto localizedFileName = fs::path(packageName.ToString() + "." + languageExtension);
+ 			auto intFileName = fs::path(packageName.ToString() + ".int");
+ 
+-			if (IsUnreal1_227k() || (IsUnrealTournament_469() && launchInfo.gameSubVersion >= 4))
++			if ((IsUnreal1_227() && launchInfo.gameSubVersion >= 10) || (IsUnrealTournament_469() && launchInfo.gameSubVersion >= 4))
+ 			{
+ 				// Check SystemLocalized folder first for the games that have it
+ 				const auto localeFolder = gameRootFolderPath / "SystemLocalized" / languageExtension;
+@@ -1133,6 +1186,7 @@ void PackageManager::RegisterFunctions()
+ 		NXParticleEmitter::RegisterFunctions();
+ 		NXEmitter::RegisterFunctions();
+ 		N227Projector::RegisterFunctions();
++		N227::RegisterFunctions();
+ 	}
+ 	if (IsDeusEx())
+ 	{
+@@ -1226,6 +1280,7 @@ void PackageManager::RegisterNativeClasses()
+ 	if (launchInfo.IsUnreal1_227())
+ 	{
+ 		RegisterNativeClass<UAnyProperty>(corePackage, "AnyProperty", "Property");
++		RegisterNativeClass<UButtonProperty>(corePackage, "ButtonProperty", "Property");
+ 	}
+ 
+ 	if (launchInfo.ue1Version < 400)
 diff --git a/src/SurrealEngine/SurrealEngine/Package/PackageManager.h b/src/SurrealEngine/SurrealEngine/Package/PackageManager.h
 index c5c5543..66fdd72 100644
 --- a/src/SurrealEngine/SurrealEngine/Package/PackageManager.h
@@ -6642,6 +7745,260 @@ index c5c5543..66fdd72 100644
  	Array<NameString> GetPackageNames() const;
  	Package* GetSaveInfoPackage(const NameString& saveFolderName);
  	void RemoveSaveInfoPackage(const NameString& saveFolderName);
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UAnyProperty.cpp b/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UAnyProperty.cpp
+index b309835..c1c17d0 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UAnyProperty.cpp
++++ b/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UAnyProperty.cpp
+@@ -6,11 +6,22 @@
+ void UAnyProperty::Load(ObjectStream* stream)
+ {
+ 	UProperty::Load(stream);
+-	LogUnimplemented("AnyProperty.Load");
+ }
+ 
+ void UAnyProperty::Save(PackageStreamWriter* stream)
+ {
+ 	UProperty::Save(stream);
+-	LogUnimplemented("AnyProperty.Save");
++}
++
++void UButtonProperty::Load(ObjectStream* stream)
++{
++	UProperty::Load(stream);
++	if (stream->BytesLeft() > 0)
++		Caption = stream->ReadString();
++}
++
++void UButtonProperty::Save(PackageStreamWriter* stream)
++{
++	UProperty::Save(stream);
++	stream->WriteString(Caption);
+ }
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UAnyProperty.h b/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UAnyProperty.h
+index f3304fe..76657d5 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UAnyProperty.h
++++ b/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UAnyProperty.h
+@@ -2,7 +2,7 @@
+ 
+ #include "UProperty.h"
+ 
+-// Some 227 thing. Probably wrong implementation.
++// Variables of type any are there, but what is stored in them is lost.
+ class UAnyProperty : public UProperty
+ {
+ public:
+@@ -22,3 +22,15 @@ public:
+ 	bool CompareLessElement(const void* v1, const void* v2) override { return false; }
+ 	GCAllocation* MarkPropertyElement(GCAllocation* marklist, void* data) override { return marklist; }
+ };
++
++// A button in the editor's property window
++class UButtonProperty : public UAnyProperty
++{
++public:
++	using UAnyProperty::UAnyProperty;
++
++	void Load(ObjectStream* stream) override;
++	void Save(PackageStreamWriter* stream) override;
++
++	std::string Caption;
++};
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UMapProperty.cpp b/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UMapProperty.cpp
+index e90742f..1557b5b 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UMapProperty.cpp
++++ b/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UMapProperty.cpp
+@@ -91,7 +91,10 @@ GCAllocation* UMapProperty::MarkPropertyElement(GCAllocation* marklist, void* da
+ 	Map* map = static_cast<Map*>(data);
+ 	for (auto& it : *map)
+ 	{
+-		marklist = it.second.Property->MarkPropertyElement(marklist, it.second.Data);
++		if (it.first.Property)
++			marklist = it.first.Property->MarkPropertyElement(marklist, it.first.Data);
++		if (it.second.Property)
++			marklist = it.second.Property->MarkPropertyElement(marklist, it.second.Data);
+ 	}
+ 	return marklist;
+ }
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UMapProperty.h b/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UMapProperty.h
+index 261486b..6e74124 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UMapProperty.h
++++ b/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UMapProperty.h
+@@ -53,6 +53,8 @@ public:
+ 
+ 	GCAllocation* MarkPropertyElement(GCAllocation* marklist, void* data) override;
+ 
++	bool MayHoldObjects() const override { return true; }
++
+ 	UProperty* Key = nullptr;
+ 	UProperty* Value = nullptr;
+ };
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UProperty.cpp b/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UProperty.cpp
+index 18983c4..4fb39ad 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UProperty.cpp
++++ b/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UProperty.cpp
+@@ -62,7 +62,7 @@ GCAllocation* UProperty::MarkProperty(GCAllocation* marklist, void* data)
+ {
+ 	if (ValueType == ExpressionValueType::ValueObject ||
+ 		ValueType == ExpressionValueType::ValueStruct ||
+-		ValueType == ExpressionValueType::ValueArray)
++		ValueType == ExpressionValueType::ValueArray || MayHoldObjects())
+ 	{
+ 		for (int i = 0; i < ArrayDimension; i++)
+ 		{
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UProperty.h b/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UProperty.h
+index 355f97f..bd0ce64 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UProperty.h
++++ b/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UProperty.h
+@@ -111,6 +111,7 @@ public:
+ 
+ 	PropertyDataOffset DataOffset = { 0, 1 };
+ 	ExpressionValueType ValueType = ExpressionValueType::Nothing;
++	virtual bool MayHoldObjects() const { return false; }
+ 
+ protected:
+ 	static std::pair<NameString, std::string> ParseSingleProperty(std::string& propString);
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UStructProperty.cpp b/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UStructProperty.cpp
+index 2f91f14..c5bad72 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UStructProperty.cpp
++++ b/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UStructProperty.cpp
+@@ -11,7 +11,12 @@ UStructProperty::UStructProperty(NameString name, UClass* base, ObjectFlags flag
+ void UStructProperty::Load(ObjectStream* stream)
+ {
+ 	UProperty::Load(stream);
+-	Struct = stream->ReadObject<UStruct>();
++	SetStruct(stream->ReadObject<UStruct>());
++}
++
++void UStructProperty::SetStruct(UStruct* type)
++{
++	Struct = type;
+ 	Struct->LoadNow();
+ 
+ 	if (Struct->Name == "Vector")
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UStructProperty.h b/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UStructProperty.h
+index e6b82c5..5265c9a 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UStructProperty.h
++++ b/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UStructProperty.h
+@@ -10,6 +10,7 @@ public:
+ 	UStructProperty(NameString name, UClass* base, ObjectFlags flags);
+ 
+ 	void Load(ObjectStream* stream) override;
++	void SetStruct(UStruct* type);
+ 	void Save(PackageStreamWriter* stream) override;
+ 
+ 	void LoadValue(void* data, ObjectStream* stream, const PropertyHeader& header) override;
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/UClass.cpp b/src/SurrealEngine/SurrealEngine/Packages/Core/UClass.cpp
+index 695cca2..3ffd6a2 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Core/UClass.cpp
++++ b/src/SurrealEngine/SurrealEngine/Packages/Core/UClass.cpp
+@@ -18,6 +18,8 @@
+ #include "Package/PackageManager.h"
+ #include "Engine.h"
+ 
++Array<UClass::ObjectVariable> UClass::ObjectLayout;
++
+ UClass::UClass(NameString name, UClass* base, ObjectFlags flags) : UState(std::move(name), nullptr, flags, base)
+ {
+ 	if (base)
+@@ -28,27 +30,46 @@ UClass::UClass(NameString name, UClass* base, ObjectFlags flags) : UState(std::m
+ 		// Object is special as its the base class for everything. Described in Core.u with circular references.
+ 		// This creates just enough of the properties to resolve it, hopefully.
+ 
+-		if (engine->LaunchInfo.IsUnrealTournament_469()) // 469 changed ObjectInternal from int to pointer
++		for (const ObjectVariable& variable : ObjectLayout)
+ 		{
+-			auto objInternal = GC::Alloc<UPointerProperty>("ObjectInternal", nullptr, ObjectFlags::Native);
+-			objInternal->ArrayDimension = 6;
+-			Properties.push_back(objInternal);
++			UProperty* prop = nullptr;
++			if (variable.Type == "PointerProperty") prop = GC::Alloc<UPointerProperty>(variable.Name, nullptr, ObjectFlags::Native);
++			else if (variable.Type == "ObjectProperty") prop = GC::Alloc<UObjectProperty>(variable.Name, nullptr, ObjectFlags::Native);
++			else if (variable.Type == "ClassProperty") prop = GC::Alloc<UClassProperty>(variable.Name, nullptr, ObjectFlags::Native);
++			else if (variable.Type == "NameProperty") prop = GC::Alloc<UNameProperty>(variable.Name, nullptr, ObjectFlags::Native);
++			else prop = GC::Alloc<UIntProperty>(variable.Name, nullptr, ObjectFlags::Native);
++			prop->ArrayDimension = variable.ArrayDimension;
++			Properties.push_back(prop);
+ 		}
+-		else if (!engine->LaunchInfo.IsUnreal1_227k()) // Unreal 227k has removed ObjectInternal entirely
++
++		if (!Properties.empty())
+ 		{
+-			auto objInternal = GC::Alloc<UIntProperty>("ObjectInternal", nullptr, ObjectFlags::Native);
+-			objInternal->ArrayDimension = 6;
+-			Properties.push_back(objInternal);
++			// Core.u has told already
+ 		}
++		else
++		{
++			if (engine->LaunchInfo.IsUnrealTournament_469()) // 469 changed ObjectInternal from int to pointer
++			{
++				auto objInternal = GC::Alloc<UPointerProperty>("ObjectInternal", nullptr, ObjectFlags::Native);
++				objInternal->ArrayDimension = 6;
++				Properties.push_back(objInternal);
++			}
++			else if (!engine->LaunchInfo.IsUnreal1_227k()) // Unreal 227k has removed ObjectInternal entirely
++			{
++				auto objInternal = GC::Alloc<UIntProperty>("ObjectInternal", nullptr, ObjectFlags::Native);
++				objInternal->ArrayDimension = 6;
++				Properties.push_back(objInternal);
++			}
+ 
+-		if (engine->LaunchInfo.IsUnreal1_227k())
+-			Properties.push_back(GC::Alloc<UIntProperty>("ObjectIndex", nullptr, ObjectFlags::Native));
+-		Properties.push_back(GC::Alloc<UObjectProperty>("Outer", nullptr, ObjectFlags::Native));
+-		if (engine->LaunchInfo.IsUnreal1_227k())
+-			Properties.push_back(GC::Alloc<UObjectProperty>("ObjectArchetype", nullptr, ObjectFlags::Native));
+-		Properties.push_back(GC::Alloc<UIntProperty>("ObjectFlags", nullptr, ObjectFlags::Native));
+-		Properties.push_back(GC::Alloc<UNameProperty>("Name", nullptr, ObjectFlags::Native));
+-		Properties.push_back(GC::Alloc<UClassProperty>("Class", nullptr, ObjectFlags::Native));
++			if (engine->LaunchInfo.IsUnreal1_227k())
++				Properties.push_back(GC::Alloc<UIntProperty>("ObjectIndex", nullptr, ObjectFlags::Native));
++			Properties.push_back(GC::Alloc<UObjectProperty>("Outer", nullptr, ObjectFlags::Native));
++			if (engine->LaunchInfo.IsUnreal1_227k())
++				Properties.push_back(GC::Alloc<UObjectProperty>("ObjectArchetype", nullptr, ObjectFlags::Native));
++			Properties.push_back(GC::Alloc<UIntProperty>("ObjectFlags", nullptr, ObjectFlags::Native));
++			Properties.push_back(GC::Alloc<UNameProperty>("Name", nullptr, ObjectFlags::Native));
++			Properties.push_back(GC::Alloc<UClassProperty>("Class", nullptr, ObjectFlags::Native));
++		}
+ 
+ 		size_t offset = 0;
+ 		size_t structAlignment = 1;
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/UClass.h b/src/SurrealEngine/SurrealEngine/Packages/Core/UClass.h
+index 3b81e32..81a4499 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Core/UClass.h
++++ b/src/SurrealEngine/SurrealEngine/Packages/Core/UClass.h
+@@ -41,6 +41,7 @@ public:
+ 
+ 	void Load(ObjectStream* stream) override;
+ 	void Save(PackageStreamWriter* stream) override;
++	int BytesAfterScript() const override { return ScriptLayout::Unknown; }
+ 
+ 	UProperty* GetProperty(const NameString& name);
+ 
+@@ -67,6 +68,11 @@ public:
+ 	UState* GetState(const NameString& name) { auto it = States.find(name); if (it != States.end()) return it->second; else return nullptr; }
+ 	UFunction* GetFunction(const NameString& name) { auto it = Functions.find(name); if (it != Functions.end()) return it->second; else return nullptr; }
+ 
++	// What the class Object holds according to Core.u. The builds of 227 differ in this, and it has to
++	// be known before the first object is made.
++	struct ObjectVariable { NameString Type, Name; int ArrayDimension = 1; };
++	static Array<ObjectVariable> ObjectLayout;
++
+ 	std::map<NameString, UState*> States;
+ 	std::map<NameString, UFunction*> Functions;
+ 
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/UFunction.h b/src/SurrealEngine/SurrealEngine/Packages/Core/UFunction.h
+index bc4e0ee..7dd7909 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Core/UFunction.h
++++ b/src/SurrealEngine/SurrealEngine/Packages/Core/UFunction.h
+@@ -35,6 +35,7 @@ public:
+ 
+ 	void Load(ObjectStream* stream) override;
+ 	void Save(PackageStreamWriter* stream) override;
++	int BytesAfterScript() const override { return ScriptLayout::Function; }
+ 
+ 	int ParmsSize = 0;
+ 	int NativeFuncIndex = 0;
 diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/UObject.cpp b/src/SurrealEngine/SurrealEngine/Packages/Core/UObject.cpp
 index 929d388..ef146a8 100644
 --- a/src/SurrealEngine/SurrealEngine/Packages/Core/UObject.cpp
@@ -6663,6 +8020,287 @@ index 929d388..ef146a8 100644
  		}
  
  		if (!foundProbe)
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/UState.h b/src/SurrealEngine/SurrealEngine/Packages/Core/UState.h
+index e0615c5..5549838 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Core/UState.h
++++ b/src/SurrealEngine/SurrealEngine/Packages/Core/UState.h
+@@ -23,6 +23,7 @@ public:
+ 
+ 	void Load(ObjectStream* stream) override;
+ 	void Save(PackageStreamWriter* stream) override;
++	int BytesAfterScript() const override { return 8 + 8 + 2 + 4; }
+ 
+ 	uint64_t ProbeMask = 0;
+ 	uint64_t IgnoreMask = 0;
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/UStruct.cpp b/src/SurrealEngine/SurrealEngine/Packages/Core/UStruct.cpp
+index c6fb195..dd7b001 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Core/UStruct.cpp
++++ b/src/SurrealEngine/SurrealEngine/Packages/Core/UStruct.cpp
+@@ -1,6 +1,7 @@
+ 
+ #include "Precomp.h"
+ #include "UStruct.h"
++#include "Utils/Logger.h"
+ #include "Engine.h"
+ #include "VM/NativeFunc.h"
+ #include "VM/Bytecode.h"
+@@ -18,6 +19,9 @@ UStruct::UStruct(NameString name, UClass* cls, ObjectFlags flags, UStruct* base)
+ 	BaseStruct = base;
+ }
+ 
++static bool objectLayoutKnown = false;
++static bool objectLayoutGuessUsed = false;
++
+ void UStruct::Load(ObjectStream* stream)
+ {
+ 	UField::Load(stream);
+@@ -32,18 +36,41 @@ void UStruct::Load(ObjectStream* stream)
+ 
+ 	int ScriptSize = stream->ReadUInt32();
+ 	uint32_t rawStart = stream->Tell();
+-	while (Bytecode.size() < ScriptSize)
++	const bool newerScript = engine->LaunchInfo.IsUnreal1_227() && stream->GetVersion() > 63 && ScriptSize > 0;
++	const bool layoutFound = !newerScript || Layout.Choose(stream, ScriptSize, BytesAfterScript());
++	try
+ 	{
+-		ReadToken(stream, 0);
++		while (Bytecode.size() < ScriptSize)
++		{
++			ReadToken(stream, 0);
++		}
++		if (Bytecode.size() != ScriptSize)
++			Exception::Throw("Bytecode load failed");
+ 	}
+-
+-	if (Bytecode.size() != ScriptSize)
++	catch (const std::exception&)
++	{
++		if (!newerScript)
++			throw;
++		if (BytesAfterScript() == ScriptLayout::Unknown)
++			throw;
++	}
++	if (!layoutFound && (Bytecode.size() != ScriptSize || !EndsAfterScript(stream)) && BytesAfterScript() != ScriptLayout::Unknown)
+ 	{
+-		// Not sure what is up with this. Change it to a warning for now for 227
+-		if (engine->LaunchInfo.IsUnreal1_227())
+-			LogMessage("Unexpected bytecode for function " + Name.ToString() + " - expected = " + std::to_string(ScriptSize) + ", got = " + std::to_string(Bytecode.size()));
++		// One function that does nothing is better than a game that does not start.
++		static int told = 0;
++		if (told++ < 40)
++			LogMessage("Cannot read the script of " + stream->GetPackage()->GetPackageName().ToString() + "." + Name.ToString() + " (" + std::to_string(ScriptSize) + " bytes), it will do nothing");
++		Bytecode.clear();
++		if (BytesAfterScript() == ScriptLayout::Function)
++		{
++			Bytecode.push_back((uint8_t)ExprToken::Return);
++			Bytecode.push_back((uint8_t)ExprToken::Nothing);
++		}
+ 		else
+-			Exception::Throw("Bytecode load failed");
++		{
++			Bytecode.push_back((uint8_t)ExprToken::Stop);
++		}
++		SkipToAfterScript(stream, rawStart);
+ 	}
+ 	uint32_t rawEnd = stream->Tell();
+ 
+@@ -52,7 +79,7 @@ void UStruct::Load(ObjectStream* stream)
+ 	stream->Seek(rawStart);
+ 	stream->ReadBytes(BytecodeRaw.data(), (uint32_t)BytecodeRaw.size());
+ 
+-	Code = std::make_shared<::Bytecode>(Bytecode, stream->GetPackage());
++	Code = std::make_shared<::Bytecode>(Bytecode, stream->GetPackage(), Layout);
+ 
+ 	Array<UProperty*> properties;
+ 
+@@ -64,6 +91,8 @@ void UStruct::Load(ObjectStream* stream)
+ 	if (BaseStruct && !UObject::TryCast<UFunction>(this)) // functions should not inherit properties from the super/base function
+ 	{
+ 		BaseStruct->LoadNow();
++		if (BaseStruct->Name == "Object" && !objectLayoutKnown)
++			objectLayoutGuessUsed = true;
+ 		properties = BaseStruct->Properties;
+ 		offset = BaseStruct->StructSize;
+ 		structAlignment = std::max(structAlignment, BaseStruct->StructAlignment);
+@@ -126,8 +155,13 @@ void UStruct::Load(ObjectStream* stream)
+ 		// Verify that the Core.u description of Object matches what we used:
+ 		if (Properties.size() != properties.size() || StructAlignment != structAlignment || StructSize != offset)
+ 		{
+-			throw std::runtime_error("UObject unexpected size!");
++			// The builds of 227 differ in what Object holds. What the file says is right, as long as
++			// nothing has been laid out on top of the guess yet.
++			if (objectLayoutGuessUsed)
++				throw std::runtime_error("UObject unexpected size!");
++			LogMessage("Core.u describes Object with " + std::to_string(offset) + " bytes instead of " + std::to_string(StructSize));
+ 		}
++		objectLayoutKnown = true;
+ 	}
+ 
+ 	Properties = std::move(properties);
+@@ -291,6 +325,34 @@ static const char* tokennames[256] =
+ };
+ #endif
+ 
++// Functions and states have a fixed number of bytes behind their script. That is how one that could
++// not be read is stepped over.
++bool UStruct::EndsAfterScript(ObjectStream* stream)
++{
++	const int after = BytesAfterScript();
++	const int left = (int)stream->BytesLeft();
++	return after == ScriptLayout::Unknown || (after == ScriptLayout::Function ? left == 7 || left == 9 : left == after);
++}
++
++void UStruct::SkipToAfterScript(ObjectStream* stream, uint32_t scriptStart)
++{
++	stream->Seek(scriptStart);
++	const int left = (int)stream->BytesLeft();
++	int after = BytesAfterScript();
++	if (after == ScriptLayout::Function)
++	{
++		after = 7;
++		if (left >= 9)
++		{
++			stream->Skip(left - 6);
++			if (stream->ReadUInt32() & 0x40)
++				after = 9;
++			stream->Seek(scriptStart);
++		}
++	}
++	stream->Skip(std::max(left - after, 0));
++}
++
+ ExprToken UStruct::ReadToken(ObjectStream* stream, int depth)
+ {
+ 	if (depth == 64)
+@@ -308,7 +370,60 @@ ExprToken UStruct::ReadToken(ObjectStream* stream, int depth)
+ 	BytecodePlainText += tokendebug;
+ #endif
+ 
+-	if (token >= ExprToken::MinConversion && token <= ExprToken::MaxConversion)
++	NewInstruction added = NewInstruction::None;
++	if (ScriptLayout::NeedsSecondByte((uint8_t)token))
++	{
++		const uint8_t second = stream->ReadUInt8();
++		PushUInt8(second);
++		added = ScriptLayout::Find((uint8_t)token, second);
++		if (added == NewInstruction::None)
++		{
++			while (ReadToken(stream, depth) != ExprToken::EndFunctionParms);
++			return token;
++		}
++	}
++	else
++	{
++		added = ScriptLayout::Find((uint8_t)token, 0);
++	}
++
++	if (added != NewInstruction::None)
++	{
++		for (const char* c = Layout.Of(added); *c; c++)
++		{
++			switch (*c)
++			{
++			case 'e': ReadToken(stream, depth); break;
++			case '*': while (ReadToken(stream, depth) != ExprToken::EndFunctionParms); break;
++			case 'w': PushUInt16(stream->ReadUInt16()); break;
++			case 'b':
++			case 's': PushUInt8(stream->ReadUInt8()); break;
++			case 'i': PushIndex(stream->ReadIndex()); break;
++			default:
++			{
++				int count = 0;
++				if (*c == 'n')
++				{
++					count = stream->ReadIndex();
++					PushIndex(count);
++				}
++				else
++				{
++					count = stream->ReadUInt8();
++					PushUInt8((uint8_t)count);
++				}
++				for (int i = 0; i < count; i++)
++				{
++					PushIndex(stream->ReadIndex());
++					ReadToken(stream, depth);
++				}
++			}
++			}
++		}
++		return token == ExprToken::EndFunctionParms ? ExprToken::Nothing : token;
++	}
++
++	if (token >= ExprToken::MinConversion && token < ExprToken::MaxConversion)
+ 	{
+ 		ReadToken(stream, depth);
+ 	}
+@@ -317,13 +432,6 @@ ExprToken UStruct::ReadToken(ObjectStream* stream, int depth)
+ 		//int nativeindex = (int)token;
+ 		while (ReadToken(stream, depth) != ExprToken::EndFunctionParms);
+ 	}
+-	else if (token >= ExprToken::ExtendedNative)
+-	{
+-		int part2 = stream->ReadUInt8();
+-		PushUInt8(part2);
+-		//int nativeindex = (((int)token - (int)ExprToken::ExtendedNative) << 8) + part2;
+-		while (ReadToken(stream, depth) != ExprToken::EndFunctionParms);
+-	}
+ 	else if (token == ExprToken::VirtualFunction)
+ 	{
+ 		int name = stream->ReadIndex();
+@@ -342,19 +450,6 @@ ExprToken UStruct::ReadToken(ObjectStream* stream, int depth)
+ 		PushIndex(name);
+ 		while (ReadToken(stream, depth) != ExprToken::EndFunctionParms);
+ 	}
+-	else if (token == ExprToken::Construct_227 && engine->LaunchInfo.IsUnreal1_227())
+-	{
+-		int type = stream->ReadIndex();
+-		PushIndex(type);
+-		int argcount = stream->ReadIndex();
+-		PushIndex(argcount);
+-		for (int i = 0; i < argcount; i++)
+-		{
+-			int argName = stream->ReadIndex();
+-			PushIndex(argName);
+-			ReadToken(stream, depth);
+-		}
+-	}
+ 	else if (token == ExprToken::DynArrayToInt_HP1 && engine->LaunchInfo.IsHarryPotter1())
+ 	{
+ 		ReadToken(stream, depth);
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/UStruct.h b/src/SurrealEngine/SurrealEngine/Packages/Core/UStruct.h
+index 011ccb0..54097b7 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Core/UStruct.h
++++ b/src/SurrealEngine/SurrealEngine/Packages/Core/UStruct.h
+@@ -10,6 +10,8 @@ class Bytecode;
+ class FunctionDebugInfo;
+ class Expression;
+ 
++#include "VM/NewInstructions.h"
++
+ class UStruct : public UField
+ {
+ public:
+@@ -35,6 +37,10 @@ public:
+ 	Array<uint8_t> Bytecode, BytecodeRaw;
+ 	std::shared_ptr<::Bytecode> Code;
+ 
++	// How the instructions that 227 added are stored in this script
++	ScriptLayout Layout;
++	virtual int BytesAfterScript() const { return 0; }
++
+ 	size_t StructAlignment = 1;
+ 	size_t StructSize = 0;
+ 	Array<UProperty*> Properties;
+@@ -45,6 +51,8 @@ public:
+ 
+ private:
+ 	ExprToken ReadToken(ObjectStream* stream, int depth);
++	bool EndsAfterScript(ObjectStream* stream);
++	void SkipToAfterScript(ObjectStream* stream, uint32_t scriptStart);
+ 	void PushBytes(const void* data, size_t size);
+ 	void PushUInt8(uint8_t value);
+ 	void PushUInt16(uint16_t value);
 diff --git a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/Pawn/UPawn.h b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/Pawn/UPawn.h
 index 3273631..131bf95 100644
 --- a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/Pawn/UPawn.h
@@ -7430,7 +9068,7 @@ index 48026a4..ce6b7e6 100644
  
  		Acceleration() = normalize(delta) * AccelRate();
 diff --git a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.cpp b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.cpp
-index 1a3bcbb..a291702 100644
+index 1a3bcbb..396856d 100644
 --- a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.cpp
 @@ -1,11 +1,15 @@
@@ -7449,10 +9087,12 @@ index 1a3bcbb..a291702 100644
  #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
  #include "Packages/Engine/Resources/Level/ULevel.h"
  #include "Packages/Engine/Resources/Level/UModel.h"
-@@ -15,6 +19,54 @@
+@@ -14,6 +18,60 @@
+ #include "Engine.h"
  #include "VM/ScriptCall.h"
  #include "VM/Frame.h"
- 
++#include "Native/NPawn.h"
++
 +namespace
 +{
 +	bool IsChildOfClass(UClass* cls, const char* name)
@@ -7497,14 +9137,18 @@ index 1a3bcbb..a291702 100644
 +
 +void UActor::CallPreBeginPlay(bool unswapped)
 +{
++	// Since 227j the scripts leave the list of creatures to the engine. Whoever is not in it is
++	// neither seen nor heard by the others.
++	if (engine->LaunchInfo.IsUnreal1_227() && UObject::TryCast<UPawn>(this))
++		NPawn::AddPawn(this);
++
 +	MutatorBypass bypass(unswapped || SwapIsFinal ? Level()->Game() : nullptr);
 +	CallEvent(this, EventName::PreBeginPlay);
 +}
-+
+ 
  UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std::optional<NameString> SpawnTag, std::optional<vec3> SpawnLocation, std::optional<Rotator> SpawnRotation)
  {
- 	if (!SpawnClass || SpawnClass->ClsFlags & ClassFlags::Abstract)
-@@ -23,7 +75,17 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
+@@ -23,7 +81,17 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
  		return nullptr;
  	}
  
@@ -7522,7 +9166,7 @@ index 1a3bcbb..a291702 100644
  	Rotator rotation = SpawnRotation ? *SpawnRotation : Rotation();
  
  	float radius = SpawnClass->GetDefaultObject<UActor>()->CollisionRadius();
-@@ -33,7 +95,12 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
+@@ -33,7 +101,12 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
  	if (bCollideWorld || bCollideWhenPlacing)
  	{
  		auto result = CheckLocation(location, radius, height, bCollideWorld || bCollideWhenPlacing);
@@ -7536,7 +9180,13 @@ index 1a3bcbb..a291702 100644
  		{
  			LogMessage("Could not find usable location when trying to spawn: " + SpawnClass->Name.ToString());
  			return nullptr;
-@@ -56,6 +123,7 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
+@@ -52,10 +125,12 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
+ 	actor->Level() = Level();
+ 	actor->Tag() = (SpawnTag && !SpawnTag->IsNone()) ? *SpawnTag : SpawnClass->Name;
+ 	actor->bTicked() = bTicked(); // To do: should it tick in the same world tick it was spawned in or wait until the next one?
+-	actor->Instigator() = Instigator();
++	actor->Instigator() = SpawnInstigator ? UObject::TryCast<UPawn>(SpawnInstigator) : Instigator();
++	SpawnInstigator = nullptr;
  	actor->Brush() = nullptr;
  	actor->Location() = location;
  	actor->OldLocation() = location;
@@ -7544,7 +9194,7 @@ index 1a3bcbb..a291702 100644
  	actor->Rotation() = rotation;
  	actor->Region().Zone = actor->Level();
  	actor->Index = (int)XLevel()->Actors.size();
-@@ -67,7 +135,8 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
+@@ -67,7 +142,8 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
  	if (Level()->bBegunPlay())
  	{
  		CallEvent(actor, EventName::Spawned);
@@ -7554,7 +9204,7 @@ index 1a3bcbb..a291702 100644
  		CallEvent(actor, EventName::BeginPlay);
  
  		if (actor->bDeleteMe())
-@@ -86,6 +155,7 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
+@@ -86,6 +162,7 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
  			CallEvent(actor, "PostPostBeginPlay");
  
  		actor->InitBase();
@@ -7562,7 +9212,7 @@ index 1a3bcbb..a291702 100644
  
  		if (engine->LaunchInfo.ue1Version >= 400)
  		{
-@@ -122,6 +192,9 @@ bool UActor::Destroy()
+@@ -122,6 +199,9 @@ bool UActor::Destroy()
  
  	bDeleteMe() = true;
  
@@ -7572,11 +9222,84 @@ index 1a3bcbb..a291702 100644
  	//GotoState({}, {}); // What should happen to function calls after Destroy() has been called? Razor2 calls SetRoll afterwards!
  	SetBase(nullptr, true);
  
+@@ -134,6 +214,9 @@ bool UActor::Destroy()
+ 
+ 	CallEvent(this, EventName::Destroyed);
+ 
++	if (engine->LaunchInfo.IsUnreal1_227() && UObject::TryCast<UPawn>(this))
++		NPawn::RemovePawn(this);
++
+ 	if (engine->LaunchInfo.IsUnrealTournament_469())
+ 	{
+ 		for (const auto actor : Touching_UT469())
+@@ -222,6 +305,62 @@ void UActor::Tick(float elapsed)
+ 			CallEvent(this, EventName::Timer);
+ 		}
+ 	}
++
++	if (NamedTimers)
++		TickNamedTimers(elapsed);
++}
++
++UObject* UActor::SpawnInstigator = nullptr;
++
++void UActor::SetNamedTimer(float rate, bool loop, const NameString& function, UObject* target)
++{
++	const bool all = function == "All";
++	if (all && rate <= 0.0f)
++		TimerRate() = 0.0f;
++	if (NamedTimers)
++	{
++		for (size_t i = NamedTimers->size(); i > 0; i--)
++		{
++			if (all || (*NamedTimers)[i - 1].Function == function)
++				(*NamedTimers)[i - 1].Rate = 0.0f; // the list may be in use right now
++		}
++	}
++	if (rate <= 0.0f || all)
++		return;
++	if (!NamedTimers)
++		NamedTimers = std::make_unique<std::vector<NamedTimer>>();
++	NamedTimer timer;
++	timer.Function = function;
++	timer.Target.set(target ? target : this);
++	timer.Rate = rate;
++	timer.Loop = loop;
++	NamedTimers->push_back(std::move(timer));
++}
++
++void UActor::TickNamedTimers(float elapsed)
++{
++	for (size_t i = 0; NamedTimers && i < NamedTimers->size() && !bDeleteMe(); i++)
++	{
++		// Looked up again each time: what is called may set further timers.
++		(*NamedTimers)[i].Counter += elapsed;
++		int calls = 0;
++		while ((*NamedTimers)[i].Rate > 0.0f && (*NamedTimers)[i].Counter > (*NamedTimers)[i].Rate && calls++ < 20)
++		{
++			NamedTimer& timer = (*NamedTimers)[i];
++			timer.Counter -= timer.Rate;
++			if (!timer.Loop)
++				timer.Rate = 0.0f;
++			const NameString function = timer.Function;
++			UObject* target = timer.Target.get();
++			UActor* actor = UObject::TryCast<UActor>(target);
++			if (!target || (actor && actor->bDeleteMe()))
++				timer.Rate = 0.0f;
++			else
++				CallEvent(target, function);
++		}
++	}
++	if (NamedTimers)
++		NamedTimers->erase(std::remove_if(NamedTimers->begin(), NamedTimers->end(), [](const NamedTimer& timer) { return timer.Rate <= 0.0f; }), NamedTimers->end());
+ }
+ 
+ bool UActor::Move(const vec3& delta)
 diff --git a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h
-index e214ff8..4985c11 100644
+index e214ff8..3931d8e 100644
 --- a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h
 +++ b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h
-@@ -379,6 +379,14 @@ class UActor : public UObject
+@@ -379,6 +379,23 @@ class UActor : public UObject
  public:
  	using UObject::UObject;
  
@@ -7587,11 +9310,20 @@ index e214ff8..4985c11 100644
 +	bool SwapIsFinal = false;
 +	// Came into the level while it was played, rather than being placed in it by its maker
 +	bool SpawnedInPlay = false;
++
++	// 227: SetTimer can also call another function than Timer, next to it
++	struct NamedTimer { NameString Function; GCRoot<UObject> Target; float Rate = 0.0f, Counter = 0.0f; bool Loop = false; };
++	std::unique_ptr<std::vector<NamedTimer>> NamedTimers;
++	void SetNamedTimer(float rate, bool loop, const NameString& function, UObject* target);
++	void TickNamedTimers(float elapsed);
++
++	// 227: whom Spawn makes responsible for the next actor, instead of the spawner's own instigator
++	static UObject* SpawnInstigator;
 +	void CallPreBeginPlay(bool unswapped = false);
  	UActor* Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std::optional<NameString> SpawnTag, std::optional<vec3> SpawnLocation, std::optional<Rotator> SpawnRotation);
  	bool Destroy();
  	void InitBase();
-@@ -399,6 +407,7 @@ public:
+@@ -399,6 +416,7 @@ public:
  	void TickAnimation(float elapsed);
  	void TickBlendAnimation(float elapsed);
  
@@ -7599,7 +9331,7 @@ index e214ff8..4985c11 100644
  	void TickPhysics(float elapsed);
  	void TickWalking(float elapsed);
  	void TickFalling(float elapsed);
-@@ -575,8 +584,19 @@ public:
+@@ -575,8 +593,19 @@ public:
  	struct
  	{
  		bool NeedsUpdate = true;
@@ -8184,6 +9916,19 @@ index f6d52c0..16728cf 100644
  			// Global volume for the sound type
  			float globalVolume = SoundVolume / 255.0f * 0.5f;
  			if (engine->LaunchInfo.IsDeusEx() && GetSoundSlot(Playing.Id) == SLOT_Talk)
+diff --git a/src/SurrealEngine/SurrealEngine/PropertyOffsets.cpp b/src/SurrealEngine/SurrealEngine/PropertyOffsets.cpp
+index 5308fe1..f1df88b 100644
+--- a/src/SurrealEngine/SurrealEngine/PropertyOffsets.cpp
++++ b/src/SurrealEngine/SurrealEngine/PropertyOffsets.cpp
+@@ -18,7 +18,7 @@ static void InitPropertyOffsets_Object(PackageManager* packages)
+ 	PropOffsets_Object.Class = cls->GetPropertyDataOffset("Class");
+ 	PropOffsets_Object.Name = cls->GetPropertyDataOffset("Name");
+ 	PropOffsets_Object.ObjectFlags = cls->GetPropertyDataOffset("ObjectFlags");
+-	if (!packages->IsUnreal1_227k())
++	if (cls->HasProperty("ObjectInternal"))
+ 		PropOffsets_Object.ObjectInternal = cls->GetPropertyDataOffset("ObjectInternal");
+ 	PropOffsets_Object.Outer = cls->GetPropertyDataOffset("Outer");
+ 
 diff --git a/src/SurrealEngine/SurrealEngine/Render/BspClipper.cpp b/src/SurrealEngine/SurrealEngine/Render/BspClipper.cpp
 index 11f3ef2..540aea9 100644
 --- a/src/SurrealEngine/SurrealEngine/Render/BspClipper.cpp
@@ -15355,11 +17100,233 @@ index 9319cec..6048af5 100644
 +	// UnrealScript expects the maximum itself never to come up.
 +	return std::min(Min + (Max - Min) * (float)((s_Generator() >> 8) / 16777216.0), Max);
  }
+diff --git a/src/SurrealEngine/SurrealEngine/VM/Bytecode.cpp b/src/SurrealEngine/SurrealEngine/VM/Bytecode.cpp
+index 5ef79b4..ff850ed 100644
+--- a/src/SurrealEngine/SurrealEngine/VM/Bytecode.cpp
++++ b/src/SurrealEngine/SurrealEngine/VM/Bytecode.cpp
+@@ -8,7 +8,7 @@
+ // We may want to maintain a list of Bytecode instances in the process and compact if it grows too big
+ MemoryArena Bytecode::arena(1024 * 1024);
+ 
+-Bytecode::Bytecode(const Array<uint8_t>& bytecode, Package* package)
++Bytecode::Bytecode(const Array<uint8_t>& bytecode, Package* package, const ScriptLayout& layout) : Layout(layout)
+ {
+ 	BytecodeStream stream(bytecode.data(), bytecode.size(), package);
+ 	while (!stream.IsEnd())
+@@ -18,6 +18,43 @@ Bytecode::Bytecode(const Array<uint8_t>& bytecode, Package* package)
+ 	}
+ }
+ 
++Expression* Bytecode::ReadNewInstruction(BytecodeStream* stream, int depth, uint16_t offset, NewInstruction instruction)
++{
++	NewInstructionExpression* expr = Create<NewInstructionExpression>(offset);
++	expr->Instruction = instruction;
++	for (const char* c = Layout.Of(instruction); *c; c++)
++	{
++		switch (*c)
++		{
++		case 'e': expr->Args.push_back(ReadToken(stream, depth)); break;
++		case '*':
++			while (stream->PeekToken() != ExprToken::EndFunctionParms)
++				expr->Args.push_back(ReadToken(stream, depth));
++			stream->ReadToken();
++			break;
++		case 'w': stream->ReadUInt16(); break;
++		case 's': stream->ReadUInt8(); break;
++		case 'b': expr->Operation = stream->ReadUInt8(); break;
++		case 'i':
++			if (instruction == NewInstruction::Construct)
++				expr->Struct = stream->ReadObject<UStruct>();
++			else
++				stream->ReadIndex();
++			break;
++		default:
++		{
++			const int count = *c == 'n' ? stream->ReadIndex() : stream->ReadUInt8();
++			for (int i = 0; i < count; i++)
++			{
++				expr->Members.push_back(stream->ReadObject<UProperty>());
++				expr->Args.push_back(ReadToken(stream, depth));
++			}
++		}
++		}
++	}
++	return expr;
++}
++
+ Expression* Bytecode::ReadToken(BytecodeStream* stream, int depth)
+ {
+ 	if (depth == 64)
+@@ -27,6 +64,13 @@ Expression* Bytecode::ReadToken(BytecodeStream* stream, int depth)
+ 	uint16_t exproffset = stream->GetOffset();
+ 	ExprToken token = stream->ReadToken();
+ 
++	if (!ScriptLayout::NeedsSecondByte((uint8_t)token))
++	{
++		const NewInstruction added = ScriptLayout::Find((uint8_t)token, 0);
++		if (added != NewInstruction::None)
++			return ReadNewInstruction(stream, depth, exproffset, added);
++	}
++
+ 	if (token >= ExprToken::FirstNative)
+ 	{
+ 		NativeFunctionExpression* expr = Create<NativeFunctionExpression>(exproffset);
+@@ -41,6 +85,9 @@ Expression* Bytecode::ReadToken(BytecodeStream* stream, int depth)
+ 	else if (token >= ExprToken::ExtendedNative)
+ 	{
+ 		int part2 = stream->ReadUInt8();
++		const NewInstruction added = ScriptLayout::Find((uint8_t)token, (uint8_t)part2);
++		if (added != NewInstruction::None)
++			return ReadNewInstruction(stream, depth, exproffset, added);
+ 		NativeFunctionExpression* expr = Create<NativeFunctionExpression>(exproffset);
+ 		expr->nativeindex = (((int)token - (int)ExprToken::ExtendedNative) << 8) + part2;
+ 		while (stream->PeekToken() != ExprToken::EndFunctionParms)
+@@ -83,20 +130,6 @@ Expression* Bytecode::ReadToken(BytecodeStream* stream, int depth)
+ 		stream->ReadToken();
+ 		return expr;
+ 	}
+-	else if (token == ExprToken::Construct_227 && engine->LaunchInfo.IsUnreal1_227())
+-	{
+-		ConstructExpression* expr = Create<ConstructExpression>(exproffset);
+-		expr->Struct = stream->ReadObject<UStruct>();
+-		int argcount = stream->ReadIndex();
+-		for (int i = 0; i < argcount; i++)
+-		{
+-			ConstructArgument arg;
+-			arg.Name = stream->ReadObject<UProperty>();
+-			arg.Value = ReadToken(stream, depth);
+-			expr->Args.push_back(arg);
+-		}
+-		return expr;
+-	}
+ 	else if (token == ExprToken::DynArrayToInt_HP1 && engine->LaunchInfo.IsHarryPotter1())
+ 	{
+ 		DynArrayToIntExpression* expr = Create<DynArrayToIntExpression>(exproffset);
+diff --git a/src/SurrealEngine/SurrealEngine/VM/Bytecode.h b/src/SurrealEngine/SurrealEngine/VM/Bytecode.h
+index dfa376d..233337b 100644
+--- a/src/SurrealEngine/SurrealEngine/VM/Bytecode.h
++++ b/src/SurrealEngine/SurrealEngine/VM/Bytecode.h
+@@ -1,5 +1,7 @@
+ #pragma once
+ 
++#include "NewInstructions.h"
++
+ #include "Packages/Core/UClass.h"
+ #include "Packages/Core/Properties/UProperty.h"
+ #include "Package/Package.h"
+@@ -11,7 +13,7 @@ class BytecodeStream;
+ class Bytecode
+ {
+ public:
+-	Bytecode(const Array<uint8_t>& bytecode, Package* package);
++	Bytecode(const Array<uint8_t>& bytecode, Package* package, const ScriptLayout& layout = {});
+ 
+ 	int FindStatementIndex(uint16_t offset) const
+ 	{
+@@ -49,6 +51,9 @@ public:
+ 
+ private:
+ 	Expression* ReadToken(BytecodeStream* stream, int depth);
++	Expression* ReadNewInstruction(BytecodeStream* stream, int depth, uint16_t offset, NewInstruction instruction);
++
++	ScriptLayout Layout;
+ 
+ 	template<typename T>
+ 	T* Create(uint16_t offset)
+diff --git a/src/SurrealEngine/SurrealEngine/VM/Expression.h b/src/SurrealEngine/SurrealEngine/VM/Expression.h
+index 3943d6d..d05101b 100644
+--- a/src/SurrealEngine/SurrealEngine/VM/Expression.h
++++ b/src/SurrealEngine/SurrealEngine/VM/Expression.h
+@@ -1,5 +1,7 @@
+ #pragma once
+ 
++#include "NewInstructions.h"
++
+ #include "ExpressionVisitor.h"
+ #include "Package/NameString.h"
+ 
+@@ -101,7 +103,7 @@ enum class ExpressionType : uint8_t
+ 	GlobalFunction,
+ 	NativeFunction,
+ 	FunctionArguments,
+-	Construct,
++	NewInstruction,
+ };
+ 
+ class Expression
+@@ -952,18 +954,16 @@ public:
+ 	Array<FunctionArgInfo> args;
+ };
+ 
+-struct ConstructArgument
+-{
+-	UProperty* Name = nullptr;
+-	Expression* Value = nullptr;
+-};
+-
+-class ConstructExpression : public Expression
++// What Unreal 227 added to the script language
++class NewInstructionExpression : public Expression
+ {
+ public:
+-	ConstructExpression() : Expression(ExpressionType::Construct) {}
++	NewInstructionExpression() : Expression(ExpressionType::NewInstruction) {}
+ 	void Visit(ExpressionVisitor* visitor) override { visitor->Expr(this); }
+ 
+-	UStruct* Struct = nullptr;
+-	Array<ConstructArgument> Args;
++	NewInstruction Instruction = NewInstruction::None;
++	int Operation = -1;
++	UStruct* Struct = nullptr;		// what Construct makes
++	Array<UProperty*> Members;		// and which of its members each value is for
++	Array<Expression*> Args;
+ };
+diff --git a/src/SurrealEngine/SurrealEngine/VM/ExpressionEvaluator.cpp b/src/SurrealEngine/SurrealEngine/VM/ExpressionEvaluator.cpp
+index ff50042..a293e34 100644
+--- a/src/SurrealEngine/SurrealEngine/VM/ExpressionEvaluator.cpp
++++ b/src/SurrealEngine/SurrealEngine/VM/ExpressionEvaluator.cpp
+@@ -686,9 +686,9 @@ void ExpressionEvaluator::Expr(NativeFunctionExpression* expr)
+ 	Call(NativeFunctions::FuncByIndex[expr->nativeindex], expr->Args);
+ }
+ 
+-void ExpressionEvaluator::Expr(ConstructExpression* expr)
++void ExpressionEvaluator::Expr(NewInstructionExpression* expr)
+ {
+-	Frame::ThrowException("Construct expression not implemented");
++	Frame::ThrowException("An instruction of Unreal 227 is not available here");
+ }
+ 
+ void ExpressionEvaluator::Call(UFunction* func, const Array<Expression*>& exprArgs)
+diff --git a/src/SurrealEngine/SurrealEngine/VM/ExpressionEvaluator.h b/src/SurrealEngine/SurrealEngine/VM/ExpressionEvaluator.h
+index 485779d..78fc50e 100644
+--- a/src/SurrealEngine/SurrealEngine/VM/ExpressionEvaluator.h
++++ b/src/SurrealEngine/SurrealEngine/VM/ExpressionEvaluator.h
+@@ -128,7 +128,7 @@ private:
+ 	void Expr(GlobalFunctionExpression* expr) override;
+ 	void Expr(NativeFunctionExpression* expr) override;
+ 	void Expr(FunctionArgumentsExpression* expr) override;
+-	void Expr(ConstructExpression* expr) override;
++	void Expr(NewInstructionExpression* expr) override;
+ 
+ 	void Call(UFunction* func, const Array<Expression*>& exprArgs);
+ 
 diff --git a/src/SurrealEngine/SurrealEngine/VM/ExpressionValue.h b/src/SurrealEngine/SurrealEngine/VM/ExpressionValue.h
-index c316914..51bcdaa 100644
+index c316914..a7fa90e 100644
 --- a/src/SurrealEngine/SurrealEngine/VM/ExpressionValue.h
 +++ b/src/SurrealEngine/SurrealEngine/VM/ExpressionValue.h
-@@ -399,7 +399,8 @@ inline ExpressionValue ExpressionValue::PropertyValue(UProperty* prop)
+@@ -177,6 +177,11 @@ public:
+ 		return ExpressionValue(v->GetItem(index), v->GetType());
+ 	}
+ 
++	// For maps, which have no value type of their own
++	void* VariableData() const { return VariableProperty ? Ptr : nullptr; }
++	UProperty* VariableType() const { return VariableProperty; }
++	static ExpressionValue At(void* data, UProperty* prop) { return ExpressionValue(data, prop); }
++
+ 	ExpressionValue Member(UProperty* field)
+ 	{
+ 		return ExpressionValue::Variable(Ptr, field);
+@@ -399,7 +404,8 @@ inline ExpressionValue ExpressionValue::PropertyValue(UProperty* prop)
  
  inline ExpressionValue ExpressionValue::Variable(void* data, UProperty* prop)
  {
@@ -15369,11 +17336,40 @@ index c316914..51bcdaa 100644
  		return ExpressionValue(static_cast<uint8_t*>(data) + prop->DataOffset.DataOffset, prop);
  	else
  		return ExpressionValue(ExpressionValueType::Nothing);
+diff --git a/src/SurrealEngine/SurrealEngine/VM/ExpressionVisitor.h b/src/SurrealEngine/SurrealEngine/VM/ExpressionVisitor.h
+index bf083e6..66b7b80 100644
+--- a/src/SurrealEngine/SurrealEngine/VM/ExpressionVisitor.h
++++ b/src/SurrealEngine/SurrealEngine/VM/ExpressionVisitor.h
+@@ -91,7 +91,7 @@ class FinalFunctionExpression;
+ class GlobalFunctionExpression;
+ class NativeFunctionExpression;
+ class FunctionArgumentsExpression;
+-class ConstructExpression;
++class NewInstructionExpression;
+ 
+ class ExpressionVisitor
+ {
+@@ -186,5 +186,5 @@ public:
+ 	virtual void Expr(GlobalFunctionExpression* expr) = 0;
+ 	virtual void Expr(NativeFunctionExpression* expr) = 0;
+ 	virtual void Expr(FunctionArgumentsExpression* expr) = 0;
+-	virtual void Expr(ConstructExpression* expr) = 0;
++	virtual void Expr(NewInstructionExpression* expr) = 0;
+ };
 diff --git a/src/SurrealEngine/SurrealEngine/VM/Frame.cpp b/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
-index a5fac40..54d30fc 100644
+index a5fac40..f274e4f 100644
 --- a/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
 +++ b/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
-@@ -39,6 +39,7 @@ void Frame::SetState(UStruct* func)
+@@ -1,5 +1,8 @@
+ 
+ #include "Precomp.h"
++#include "RunNewInstruction.h"
++#include <set>
++#include <map>
+ #include "Frame.h"
+ #include "Bytecode.h"
+ #include "ExpressionEvaluator.h"
+@@ -39,6 +42,7 @@ void Frame::SetState(UStruct* func)
  {
  	DeinitVariables();
  	Func = func;
@@ -15381,7 +17377,7 @@ index a5fac40..54d30fc 100644
  	InitVariables();
  }
  
-@@ -309,6 +310,13 @@ std::string Frame::GetCallstack()
+@@ -309,6 +313,13 @@ std::string Frame::GetCallstack()
  
  ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<ExpressionValue>& args)
  {
@@ -15395,7 +17391,146 @@ index a5fac40..54d30fc 100644
  	if (!instance)
  	{
  		LogMessage("Accessed None when calling " + func->Name.ToString());
-@@ -517,7 +525,11 @@ ExpressionEvalResult Frame::Run()
+@@ -345,7 +356,8 @@ ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<
+ 				else
+ 				{
+ 					// Trailing optional args may be missing.
+-					lvalue.Store(ExpressionValue::DefaultValue(prop));
++					if (prop->ValueType != ExpressionValueType::Nothing)
++						lvalue.Store(ExpressionValue::DefaultValue(prop));
+ 				}
+ 
+ 				argindex++;
+@@ -371,7 +383,8 @@ ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<
+ 
+ 			if (AllFlags(prop->PropFlags, PropertyFlags::ReturnParm) && result.GetType() == ExpressionValueType::Nothing)
+ 			{
+-				result = ExpressionValue::DefaultValue(prop);
++				if (prop->ValueType != ExpressionValueType::Nothing)
++					result = ExpressionValue::DefaultValue(prop);
+ 			}
+ 
+ 			if (AllFlags(prop->PropFlags, PropertyFlags::Parm))
+@@ -389,52 +402,108 @@ ExpressionValue Frame::CallNative(UFunction* func, UObject* instance, const Arra
+ 
+ 	auto frameArgs = (ExpressionValue*)frame.Variables;
+ 	int argindex = 0;
++	int returnIndex = -1;
+ 	for (UProperty* prop : func->Properties)
+ 	{
+ 		if (AllFlags(prop->PropFlags, PropertyFlags::Parm))
+ 		{
+ 			if (AllFlags(prop->PropFlags, PropertyFlags::ReturnParm))
+ 			{
+-				frameArgs[argindex++] = ExpressionValue::PropertyValue(prop);
++				returnIndex = argindex;
++				frameArgs[argindex++] = prop->ValueType != ExpressionValueType::Nothing ? ExpressionValue::PropertyValue(prop) : ExpressionValue::NothingValue();
+ 			}
+ 			else if (argindex < args.size())
+ 			{
+-				frameArgs[argindex++] = args[argindex];
++				// What was left out but would be written to gets a place of its own.
++				if (args[argindex].GetType() == ExpressionValueType::Nothing && AllFlags(prop->PropFlags, PropertyFlags::OutParm) && prop->ValueType != ExpressionValueType::Nothing)
++					frameArgs[argindex] = ExpressionValue::PropertyValue(prop);
++				else
++					frameArgs[argindex] = args[argindex];
++				argindex++;
+ 			}
+ 			else
+ 			{
+ 				// Trailing optional args may be missing.
+-				frameArgs[argindex++] = ExpressionValue::NothingValue();
++				if (AllFlags(prop->PropFlags, PropertyFlags::OutParm) && prop->ValueType != ExpressionValueType::Nothing)
++					frameArgs[argindex] = ExpressionValue::PropertyValue(prop);
++				else
++					frameArgs[argindex] = ExpressionValue::NothingValue();
++				argindex++;
+ 			}
+ 		}
+ 	}
+ 
+ 	NativeFuncHandler* callback = nullptr;
+ 	if (func->NativeFuncIndex != 0)
+-		callback = &NativeFunctions::NativeByIndex[func->NativeFuncIndex];
++	{
++		if ((size_t)func->NativeFuncIndex < NativeFunctions::NativeByIndex.size())
++			callback = &NativeFunctions::NativeByIndex[func->NativeFuncIndex];
++	}
+ 	else
++	{
+ 		callback = &NativeFunctions::NativeByName[{ func->Name, func->NativeStruct->Name }];
++	}
+ 
+-	if (callback)
++	if (callback && callback->Func)
+ 	{
++		// Unreal 227 added optional parameters to many functions. The return value then sits
++		// further back than where the C++ side looks for it.
++		const int count = argindex;
++		ExpressionValue* callArgs = frameArgs;
++		Array<ExpressionValue> longer;
++		const bool moveReturn = returnIndex >= 0 && callback->LastIsOut && callback->Arity > 0 && callback->Arity != count;
++		if (callback->Arity > count)
++		{
++			longer.resize(callback->Arity);
++			for (int i = 0; i < count; i++)
++				longer[i] = frameArgs[i];
++			if (moveReturn)
++				std::swap(longer[callback->Arity - 1], longer[returnIndex]);
++			callArgs = longer.data();
++		}
++		else if (moveReturn)
++		{
++			std::swap(frameArgs[callback->Arity - 1], frameArgs[returnIndex]);
++		}
++
++		std::string error;
+ 		try
+ 		{
+-			(*callback)(instance, frameArgs);
++			callback->Func(instance, callArgs);
+ 		}
+ 		catch (const std::exception& e)
+ 		{
+-			LogMessage(std::string("Script error: ") + e.what());
+-			return ExpressionValue::NothingValue();
++			error = e.what();
++			if (error.empty())
++				error = "Unknown error";
+ 		}
+ 		catch (...)
+ 		{
+-			LogMessage("Script error: Unknown error");
++			error = "Unknown error";
++		}
++
++		if (moveReturn && callArgs == frameArgs)
++			std::swap(frameArgs[callback->Arity - 1], frameArgs[returnIndex]);
++		else if (moveReturn)
++			frameArgs[returnIndex] = longer[callback->Arity - 1];
++
++		if (!error.empty())
++		{
++			// A mod can make the same mistake every frame. Writing that down each time costs more
++			// than the mistake.
++			static std::map<UFunction*, int> told;
++			const int times = ++told[func];
++			if (times <= 20)
++				LogMessage("Script error: " + error + (times == 20 ? " (not repeated any more)" : ""));
+ 			return ExpressionValue::NothingValue();
+ 		}
+ 	}
+ 	else
+ 	{
+-		Exception::Throw("Unknown native function " + func->NativeStruct->Name.ToString() + "." + func->Name.ToString());
++		// Said once. The function then gives back nothing, zero or an empty text.
++		static std::set<UFunction*> told;
++		if (told.insert(func).second)
++			LogMessage("Not available: " + func->NativeStruct->Name.ToString() + "." + func->Name.ToString());
+ 	}
+ 
+ 	ExpressionValue result = ExpressionValue::NothingValue();
+@@ -517,7 +586,11 @@ ExpressionEvalResult Frame::Run()
  	while (true)
  	{
  		if (StatementIndex >= Func->Code->Statements.size())
@@ -15408,7 +17543,7 @@ index a5fac40..54d30fc 100644
  
  		// Note: GotoState may change StatementIndex (jump to a different location) so we have to increment the index before executing the statement
  		size_t curStatementIndex = StatementIndex;
-@@ -582,7 +594,24 @@ ExpressionEvalResult Frame::Run()
+@@ -582,7 +655,24 @@ ExpressionEvalResult Frame::Run()
  
  		Expression* statement = Func->Code->Statements[curStatementIndex];
  		//ExpressionEvalResult result = ExpressionEvaluator::Eval(statement, Object, Object, Variables);
@@ -15434,19 +17569,19 @@ index a5fac40..54d30fc 100644
  		if (!Func)
  			return result;
  		switch (result.Result)
-@@ -658,7 +687,10 @@ ExpressionEvalResult Frame::Run()
+@@ -658,7 +748,10 @@ ExpressionEvalResult Frame::Run()
  			return result;
  		case StatementResult::Iterator:
  			if (!result.Iter)
 -				ThrowException("Iterator statement without an iterator in " + Object->Name.ToString() + "." + Func->Name.ToString());
 +			{
 +				LogMessage("Iterator statement without an iterator in " + Object->Name.ToString() + "." + Func->Name.ToString());
-+				return {};
++				result.Iter = std::make_unique<EmptyIterator>();
 +			}
  			Iterators.push_back(std::move(result.Iter));
  			Iterators.back()->StartStatementIndex = curStatementIndex + 1;
  			Iterators.back()->EndStatementIndex = Func->Code->FindStatementIndex(result.JumpAddress);
-@@ -669,7 +701,10 @@ ExpressionEvalResult Frame::Run()
+@@ -669,7 +762,10 @@ ExpressionEvalResult Frame::Run()
  			break;
  		case StatementResult::IteratorNext:
  			if (Iterators.empty())
@@ -15458,7 +17593,7 @@ index a5fac40..54d30fc 100644
  			if (Iterators.back()->Next())
  				StatementIndex = Iterators.back()->StartStatementIndex;
  			else
-@@ -677,7 +712,10 @@ ExpressionEvalResult Frame::Run()
+@@ -677,7 +773,10 @@ ExpressionEvalResult Frame::Run()
  			break;
  		case StatementResult::IteratorPop:
  			if (Iterators.empty())
@@ -15470,7 +17605,7 @@ index a5fac40..54d30fc 100644
  			Iterators.pop_back();
  			break;
  		case StatementResult::AccessedNone:
-@@ -1930,6 +1968,8 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
+@@ -1930,6 +2029,8 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
  				{
  					PopContext();
  					auto funcExpr = static_cast<FinalFunctionExpression*>(expr);
@@ -15479,6 +17614,1360 @@ index a5fac40..54d30fc 100644
  					ArrayView<ExpressionValue> funcArgs((ExpressionValue*)vmstack.value[vmstack.valueEnd - funcExpr->Args.size()].buffer, funcExpr->Args.size());
  
  					auto callresult = Frame::Call(funcExpr->Func, context, funcArgs);
+@@ -2070,11 +2171,52 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
+ 				}
+ 				break;
+ 
+-			case ExpressionType::Construct:
+-				Frame::ThrowException("Construct expression not implemented");
+-				PushValue(ExpressionValue::NothingValue());
+-				PopExpr();
++			case ExpressionType::NewInstruction:
++			{
++				auto newExpr = static_cast<NewInstructionExpression*>(expr);
++				if (newExpr->Instruction == NewInstruction::Ternary)
++				{
++					if (newExpr->Args.size() < 3)
++					{
++						PushValue(ExpressionValue::NothingValue());
++						PopExpr();
++					}
++					else if (pass == 0)
++					{
++						PushContext(self);
++						PushExpr(newExpr->Args[0]);
++					}
++					else if (pass == 1)
++					{
++						const bool first = PopValue().ToBool();
++						PushExpr(newExpr->Args[first ? 1 : 2]);
++					}
++					else
++					{
++						// The chosen value stays where it is.
++						PopContext();
++						PopExpr();
++					}
++				}
++				else if (pass == 0)
++				{
++					PushContext(self);
++					for (auto it = newExpr->Args.rbegin(); it != newExpr->Args.rend(); ++it)
++					{
++						PushExpr(*it);
++					}
++				}
++				else
++				{
++					PopContext();
++					const int count = (int)newExpr->Args.size();
++					ExpressionValue made = RunNewInstruction(newExpr, count > 0 ? (ExpressionValue*)vmstack.value[vmstack.valueEnd - count].buffer : nullptr, count);
++					PopValues(count);
++					PushValue(made);
++					PopExpr();
++				}
+ 				break;
++			}
+ 
+ 			case ExpressionType::FunctionArguments:
+ 				PushValue(ExpressionValue::NothingValue());
+diff --git a/src/SurrealEngine/SurrealEngine/VM/Iterator.h b/src/SurrealEngine/SurrealEngine/VM/Iterator.h
+index 910ffbd..ec8ccac 100644
+--- a/src/SurrealEngine/SurrealEngine/VM/Iterator.h
++++ b/src/SurrealEngine/SurrealEngine/VM/Iterator.h
+@@ -17,6 +17,13 @@ public:
+ 	size_t EndStatementIndex = 0;
+ };
+ 
++// For what this engine cannot go through
++class EmptyIterator : public Iterator
++{
++public:
++	bool Next() override { return false; }
++};
++
+ // Added in Deus Ex and Unreal 227
+ class AllObjectsIterator : public Iterator
+ {
+diff --git a/src/SurrealEngine/SurrealEngine/VM/NativeFunc.cpp b/src/SurrealEngine/SurrealEngine/VM/NativeFunc.cpp
+index 8ebb7b4..9b2d93a 100644
+--- a/src/SurrealEngine/SurrealEngine/VM/NativeFunc.cpp
++++ b/src/SurrealEngine/SurrealEngine/VM/NativeFunc.cpp
+@@ -18,7 +18,7 @@ void NativeFunctions::RegisterHandler(const NameString& className, const NameStr
+ 
+ 		if (NativeByIndex.size() <= (size_t)nativeIndex) NativeByIndex.resize((size_t)nativeIndex + 1);
+ 
+-		if (NativeByIndex[nativeIndex] != nullptr)
++		if (NativeByIndex[nativeIndex].Func)
+ 			Exception::Throw("Attempted to assign native index "
+ 				+ std::to_string(nativeIndex) + " to " + className.ToString() + "." + funcName.ToString()
+ 				+ ", which was already assigned to a different native function.");
+diff --git a/src/SurrealEngine/SurrealEngine/VM/NativeFunc.h b/src/SurrealEngine/SurrealEngine/VM/NativeFunc.h
+index 08ce9f0..6a93232 100644
+--- a/src/SurrealEngine/SurrealEngine/VM/NativeFunc.h
++++ b/src/SurrealEngine/SurrealEngine/VM/NativeFunc.h
+@@ -8,7 +8,20 @@ class UObject;
+ class UFunction;
+ class ExpressionValue;
+ 
+-typedef std::function<void(UObject* self, ExpressionValue* Args)> NativeFuncHandler;
++struct NativeFuncHandler
++{
++	NativeFuncHandler() = default;
++	NativeFuncHandler(int arity, bool lastIsOut, std::function<void(UObject* self, ExpressionValue* Args)> func) : Arity(arity), LastIsOut(lastIsOut), Func(std::move(func)) { }
++
++	// How many values the C++ function takes, and whether the last of them can be the return value.
++	// Newer games gave many functions additional optional parameters in front of it.
++	int Arity = 0;
++	bool LastIsOut = false;
++	std::function<void(UObject* self, ExpressionValue* Args)> Func;
++};
++
++template<typename T>
++constexpr bool IsVMOutArg = std::is_lvalue_reference_v<T> && !std::is_const_v<std::remove_reference_t<T>>;
+ 
+ class NativeFunctions
+ {
+@@ -29,288 +42,288 @@ void RegisterLatentAction(int nativeIndex, LatentRunState latentAction);
+ 
+ inline void RegisterVMNativeFunc_0(const std::string& className, const std::string& funcName, void(*func)(), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 0, false, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func();
+-	});
++	} });
+ }
+ 
+ template<typename Arg1>
+ void RegisterVMNativeFunc_1(const std::string& className, const std::string& funcName, void(*func)(Arg1 arg1), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 1, IsVMOutArg<Arg1>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(Args[0].ToType<Arg1>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2>
+ void RegisterVMNativeFunc_2(const std::string& className, const std::string& funcName, void(*func)(Arg1 arg1, Arg2 arg2), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 2, IsVMOutArg<Arg2>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3>
+ void RegisterVMNativeFunc_3(const std::string& className, const std::string& funcName, void(*func)(Arg1 arg1, Arg2 arg2, Arg3 arg3), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 3, IsVMOutArg<Arg3>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4>
+ void RegisterVMNativeFunc_4(const std::string& className, const std::string& funcName, void(*func)(Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 4, IsVMOutArg<Arg4>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5>
+ void RegisterVMNativeFunc_5(const std::string& className, const std::string& funcName, void(*func)(Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 5, IsVMOutArg<Arg5>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6>
+ void RegisterVMNativeFunc_6(const std::string& className, const std::string& funcName, void(*func)(Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 6, IsVMOutArg<Arg6>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7>
+ void RegisterVMNativeFunc_7(const std::string& className, const std::string& funcName, void(*func)(Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 7, IsVMOutArg<Arg7>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7, typename Arg8>
+ void RegisterVMNativeFunc_8(const std::string& className, const std::string& funcName, void(*func)(Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7, Arg8 arg8), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 8, IsVMOutArg<Arg8>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>(), Args[7].ToType<Arg8>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7, typename Arg8, typename Arg9>
+ void RegisterVMNativeFunc_9(const std::string& className, const std::string& funcName, void(*func)(Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7, Arg8 arg8, Arg9 arg9), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 9, IsVMOutArg<Arg9>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>(), Args[7].ToType<Arg8>(), Args[8].ToType<Arg9>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7, typename Arg8, typename Arg9, typename Arg10>
+ void RegisterVMNativeFunc_10(const std::string& className, const std::string& funcName, void(*func)(Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7, Arg8 arg8, Arg9 arg9, Arg10 arg10), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 10, IsVMOutArg<Arg10>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>(), Args[7].ToType<Arg8>(), Args[8].ToType<Arg9>(), Args[9].ToType<Arg10>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7, typename Arg8, typename Arg9, typename Arg10, typename Arg11>
+ void RegisterVMNativeFunc_11(const std::string& className, const std::string& funcName, void(*func)(Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7, Arg8 arg8, Arg9 arg9, Arg10 arg10, Arg11 arg11), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 11, IsVMOutArg<Arg11>, [=](UObject* self, ExpressionValue* Args)
+ 		{
+ 			func(Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>(), Args[7].ToType<Arg8>(), Args[8].ToType<Arg9>(), Args[9].ToType<Arg10>(), Args[10].ToType<Arg11>());
+-		});
++		} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7, typename Arg8, typename Arg9, typename Arg10, typename Arg11, typename Arg12>
+ void RegisterVMNativeFunc_12(const std::string& className, const std::string& funcName, void(*func)(Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7, Arg8 arg8, Arg9 arg9, Arg10 arg10, Arg11 arg11, Arg12 arg12), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 12, IsVMOutArg<Arg12>, [=](UObject* self, ExpressionValue* Args)
+ 		{
+ 			func(Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>(), Args[7].ToType<Arg8>(), Args[8].ToType<Arg9>(), Args[9].ToType<Arg10>(), Args[10].ToType<Arg11>(), Args[11].ToType<Arg12>());
+-		});
++		} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7, typename Arg8, typename Arg9, typename Arg10, typename Arg11, typename Arg12, typename Arg13>
+ void RegisterVMNativeFunc_13(const std::string& className, const std::string& funcName, void(*func)(Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7, Arg8 arg8, Arg9 arg9, Arg10 arg10, Arg11 arg11, Arg12 arg12, Arg13 arg13), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 13, IsVMOutArg<Arg13>, [=](UObject* self, ExpressionValue* Args)
+ 		{
+ 			func(Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>(), Args[7].ToType<Arg8>(), Args[8].ToType<Arg9>(), Args[9].ToType<Arg10>(), Args[10].ToType<Arg11>(), Args[11].ToType<Arg12>(), Args[12].ToType<Arg13>());
+-		});
++		} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7, typename Arg8, typename Arg9, typename Arg10, typename Arg11, typename Arg12, typename Arg13, typename Arg14>
+ void RegisterVMNativeFunc_14(const std::string& className, const std::string& funcName, void(*func)(Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7, Arg8 arg8, Arg9 arg9, Arg10 arg10, Arg11 arg11, Arg12 arg12, Arg13 arg13, Arg14 arg14), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 14, IsVMOutArg<Arg14>, [=](UObject* self, ExpressionValue* Args)
+ 		{
+ 			func(Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>(), Args[7].ToType<Arg8>(), Args[8].ToType<Arg9>(), Args[9].ToType<Arg10>(), Args[10].ToType<Arg11>(), Args[11].ToType<Arg12>(), Args[12].ToType<Arg13>(), Args[13].ToType<Arg14>());
+-		});
++		} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7, typename Arg8, typename Arg9, typename Arg10, typename Arg11, typename Arg12, typename Arg13, typename Arg14, typename Arg15>
+ void RegisterVMNativeFunc_15(const std::string& className, const std::string& funcName, void(*func)(Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7, Arg8 arg8, Arg9 arg9, Arg10 arg10, Arg11 arg11, Arg12 arg12, Arg13 arg13, Arg14 arg14, Arg15 arg15), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 15, IsVMOutArg<Arg15>, [=](UObject* self, ExpressionValue* Args)
+ 		{
+ 			func(Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>(), Args[7].ToType<Arg8>(), Args[8].ToType<Arg9>(), Args[9].ToType<Arg10>(), Args[10].ToType<Arg11>(), Args[11].ToType<Arg12>(), Args[12].ToType<Arg13>(), Args[13].ToType<Arg14>(), Args[14].ToType<Arg15>());
+-		});
++		} });
+ }
+ 
+ // Instance native functions:
+ 
+ inline void RegisterVMNativeFunc_0(const std::string& className, const std::string& funcName, void(*func)(UObject* self), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 0, false, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(self);
+-	});
++	} });
+ }
+ 
+ template<typename Arg1>
+ void RegisterVMNativeFunc_1(const std::string& className, const std::string& funcName, void(*func)(UObject* self, Arg1 arg1), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 1, IsVMOutArg<Arg1>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(self, Args[0].ToType<Arg1>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2>
+ void RegisterVMNativeFunc_2(const std::string& className, const std::string& funcName, void(*func)(UObject* self, Arg1 arg1, Arg2 arg2), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 2, IsVMOutArg<Arg2>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(self, Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3>
+ void RegisterVMNativeFunc_3(const std::string& className, const std::string& funcName, void(*func)(UObject* self, Arg1 arg1, Arg2 arg2, Arg3 arg3), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 3, IsVMOutArg<Arg3>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(self, Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4>
+ void RegisterVMNativeFunc_4(const std::string& className, const std::string& funcName, void(*func)(UObject* self, Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 4, IsVMOutArg<Arg4>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(self, Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5>
+ void RegisterVMNativeFunc_5(const std::string& className, const std::string& funcName, void(*func)(UObject* self, Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 5, IsVMOutArg<Arg5>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(self, Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6>
+ void RegisterVMNativeFunc_6(const std::string& className, const std::string& funcName, void(*func)(UObject* self, Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 6, IsVMOutArg<Arg6>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(self, Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7>
+ void RegisterVMNativeFunc_7(const std::string& className, const std::string& funcName, void(*func)(UObject* self, Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 7, IsVMOutArg<Arg7>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(self, Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7, typename Arg8>
+ void RegisterVMNativeFunc_8(const std::string& className, const std::string& funcName, void(*func)(UObject* self, Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7, Arg8 arg8), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 8, IsVMOutArg<Arg8>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(self, Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>(), Args[7].ToType<Arg8>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7, typename Arg8, typename Arg9>
+ void RegisterVMNativeFunc_9(const std::string& className, const std::string& funcName, void(*func)(UObject* self, Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7, Arg8 arg8, Arg9 arg9), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 9, IsVMOutArg<Arg9>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(self, Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>(), Args[7].ToType<Arg8>(), Args[8].ToType<Arg9>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7, typename Arg8, typename Arg9, typename Arg10>
+ void RegisterVMNativeFunc_10(const std::string& className, const std::string& funcName, void(*func)(UObject* self, Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7, Arg8 arg8, Arg9 arg9, Arg10 arg10), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 10, IsVMOutArg<Arg10>, [=](UObject* self, ExpressionValue* Args)
+ 	{
+ 		func(self, Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>(), Args[7].ToType<Arg8>(), Args[8].ToType<Arg9>(), Args[9].ToType<Arg10>());
+-	});
++	} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7, typename Arg8, typename Arg9, typename Arg10, typename Arg11>
+ void RegisterVMNativeFunc_11(const std::string& className, const std::string& funcName, void(*func)(UObject* self, Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7, Arg8 arg8, Arg9 arg9, Arg10 arg10, Arg11 arg11), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 11, IsVMOutArg<Arg11>, [=](UObject* self, ExpressionValue* Args)
+ 		{
+ 			func(self, Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>(), Args[7].ToType<Arg8>(), Args[8].ToType<Arg9>(), Args[9].ToType<Arg10>(), Args[10].ToType<Arg11>());
+-		});
++		} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7, typename Arg8, typename Arg9, typename Arg10, typename Arg11, typename Arg12>
+ void RegisterVMNativeFunc_12(const std::string& className, const std::string& funcName, void(*func)(UObject* Self, Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7, Arg8 arg8, Arg9 arg9, Arg10 arg10, Arg11 arg11, Arg12 arg12), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 12, IsVMOutArg<Arg12>, [=](UObject* self, ExpressionValue* Args)
+ 		{
+ 			func(self, Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>(), Args[7].ToType<Arg8>(), Args[8].ToType<Arg9>(), Args[9].ToType<Arg10>(), Args[10].ToType<Arg11>(), Args[11].ToType<Arg12>());
+-		});
++		} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7, typename Arg8, typename Arg9, typename Arg10, typename Arg11, typename Arg12, typename Arg13>
+ void RegisterVMNativeFunc_13(const std::string& className, const std::string& funcName, void(*func)(UObject* Self, Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7, Arg8 arg8, Arg9 arg9, Arg10 arg10, Arg11 arg11, Arg12 arg12, Arg13 arg13), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 13, IsVMOutArg<Arg13>, [=](UObject* self, ExpressionValue* Args)
+ 		{
+ 			func(self, Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>(), Args[7].ToType<Arg8>(), Args[8].ToType<Arg9>(), Args[9].ToType<Arg10>(), Args[10].ToType<Arg11>(), Args[11].ToType<Arg12>(), Args[12].ToType<Arg13>());
+-		});
++		} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7, typename Arg8, typename Arg9, typename Arg10, typename Arg11, typename Arg12, typename Arg13, typename Arg14>
+ void RegisterVMNativeFunc_14(const std::string& className, const std::string& funcName, void(*func)(UObject* Self, Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7, Arg8 arg8, Arg9 arg9, Arg10 arg10, Arg11 arg11, Arg12 arg12, Arg13 arg13, Arg14 arg14), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 14, IsVMOutArg<Arg14>, [=](UObject* self, ExpressionValue* Args)
+ 		{
+ 			func(self, Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>(), Args[7].ToType<Arg8>(), Args[8].ToType<Arg9>(), Args[9].ToType<Arg10>(), Args[10].ToType<Arg11>(), Args[11].ToType<Arg12>(), Args[12].ToType<Arg13>(), Args[13].ToType<Arg14>());
+-		});
++		} });
+ }
+ 
+ template<typename Arg1, typename Arg2, typename Arg3, typename Arg4, typename Arg5, typename Arg6, typename Arg7, typename Arg8, typename Arg9, typename Arg10, typename Arg11, typename Arg12, typename Arg13, typename Arg14, typename Arg15>
+ void RegisterVMNativeFunc_15(const std::string& className, const std::string& funcName, void(*func)(UObject* Self, Arg1 arg1, Arg2 arg2, Arg3 arg3, Arg4 arg4, Arg5 arg5, Arg6 arg6, Arg7 arg7, Arg8 arg8, Arg9 arg9, Arg10 arg10, Arg11 arg11, Arg12 arg12, Arg13 arg13, Arg14 arg14, Arg15 arg15), int nativeIndex)
+ {
+-	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, [=](UObject* self, ExpressionValue* Args)
++	NativeFunctions::RegisterHandler(className, funcName, nativeIndex, { 15, IsVMOutArg<Arg15>, [=](UObject* self, ExpressionValue* Args)
+ 		{
+ 			func(self, Args[0].ToType<Arg1>(), Args[1].ToType<Arg2>(), Args[2].ToType<Arg3>(), Args[3].ToType<Arg4>(), Args[4].ToType<Arg5>(), Args[5].ToType<Arg6>(), Args[6].ToType<Arg7>(), Args[7].ToType<Arg8>(), Args[8].ToType<Arg9>(), Args[9].ToType<Arg10>(), Args[10].ToType<Arg11>(), Args[11].ToType<Arg12>(), Args[12].ToType<Arg13>(), Args[13].ToType<Arg14>(), Args[14].ToType<Arg15>());
+-		});
++		} });
+ }
+diff --git a/src/SurrealEngine/SurrealEngine/VM/NewInstructions.cpp b/src/SurrealEngine/SurrealEngine/VM/NewInstructions.cpp
+new file mode 100644
+index 0000000..fdb11c6
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/VM/NewInstructions.cpp
+@@ -0,0 +1,522 @@
++
++#include "Precomp.h"
++#include "NewInstructions.h"
++#include "Engine.h"
++#include "Package/ObjectStream.h"
++#include "Package/Package.h"
++#include "Packages/Core/UStruct.h"
++#include "Utils/Logger.h"
++#include <algorithm>
++#include <map>
++
++namespace
++{
++	const int Kinds = (int)NewInstruction::Count;
++
++	// The likelier ones first
++	const std::vector<std::string> Likely[Kinds] =
++	{
++		{ "in", "ic", "i*", "ie", "iee", "ieee" },	// Construct
++		{ "ee", "ee*" },							// MapKey
++		{ "e", "ie", "be", "we" },					// EatConstructor
++		{ "e", "*", "be", "ie" },					// ConstReference
++		{ "*", "e", "be" },							// IsValid
++		{ "b*", "*", "bee", "eb*", "ebe", "eeb" },	// ArrayOperation
++		{ "*", "eee", "ee" },						// ArrayIterator
++		{ "*", "eee", "ee" },						// MapIterator
++		{ "*", "eee", "ee" },						// MapHas
++		{ "*", "ee" },								// MapRemove
++		{ "*", "e" },								// MapEmpty
++		{ "b*", "*", "be", "bee", "eb*" },			// AnyOperation
++		{ "*", "eee", "ewewe", "ewee", "wewewe", "ewewe*", "ewee*", "eew*", "weee", "be*" },	// Ternary
++		{ "*", "e" }								// Delete
++	};
++
++	// And then every other way that is not absurd: something of up to five bytes, or an index, before,
++	// between and behind the operands
++	std::vector<std::string> AllVariants(int kind)
++	{
++		static const char* const filler[] = { "", "s", "w", "sw", "ww", "sww", "i" };
++		std::vector<std::string> list = Likely[kind];
++		const auto add = [&](const std::string& text)
++		{
++			if (std::find(list.begin(), list.end(), text) == list.end())
++				list.push_back(text);
++		};
++		if ((NewInstruction)kind == NewInstruction::Construct)
++		{
++			for (const char* before : filler)
++				for (const char* between : filler)
++					for (const char* values : { "n", "c", "*", "e", "ee", "eee", "eeee" })
++						for (const char* after : filler)
++							add(std::string(before) + "i" + between + values + after);
++			return list;
++		}
++		static const int operands[Kinds][2] = { { 0, 0 }, { 2, 2 }, { 1, 1 }, { 1, 1 }, { 1, 1 }, { 2, 3 }, { 2, 3 }, { 2, 3 }, { 2, 3 }, { 2, 2 }, { 1, 1 }, { 1, 2 }, { 3, 3 }, { 1, 1 } };
++		const bool hasOperation = (NewInstruction)kind == NewInstruction::ArrayOperation || (NewInstruction)kind == NewInstruction::AnyOperation;
++		for (int count = operands[kind][1]; count >= operands[kind][0]; count--)
++		{
++			int total = 1;
++			for (int i = 0; i <= count; i++)
++				total *= 7;
++			for (int number = 0; number < total; number++)
++			{
++				for (int operation = 0; operation <= (hasOperation ? count : 0); operation++)
++				{
++					std::string text;
++					int rest = number;
++					for (int i = 0; i <= count; i++, rest /= 7)
++					{
++						text += filler[rest % 7];
++						if (hasOperation && operation == i)
++							text += "b";
++						if (i < count)
++							text += "e";
++					}
++					add(text);
++				}
++			}
++			// Up to the end mark, with something in front
++			for (const char* before : filler)
++			{
++				add(std::string(before) + (hasOperation ? "b*" : "*"));
++				add("e" + std::string(before) + (hasOperation ? "b*" : "*"));
++			}
++		}
++		return list;
++	}
++
++	const std::vector<std::string>& Variants(int kind)
++	{
++		static std::vector<std::string> lists[Kinds];
++		if (lists[kind].empty())
++			lists[kind] = AllVariants(kind);
++		return lists[kind];
++	}
++
++	struct NeedChoice { int Kind; };
++
++	class DryRun
++	{
++	public:
++		DryRun(ObjectStream* stream, const ScriptLayout& layout, uint32_t decided) : Stream(stream), Layout(layout), Decided(decided) {}
++
++		// Reads the script without keeping anything. Anything odd is an exception.
++		void Run(int scriptSize)
++		{
++			while (Size < scriptSize)
++			{
++				Starts.push_back(Size);
++				Token(true, 0);
++			}
++			Check(Size == scriptSize);
++			for (int target : Targets)
++				Check(target == scriptSize || std::binary_search(Starts.begin(), Starts.end(), target));
++		}
++
++	private:
++		static void Check(bool good)
++		{
++			if (!good)
++				throw std::runtime_error("does not fit");
++		}
++
++		uint8_t Byte() { Size++; return Stream->ReadUInt8(); }
++		int Word() { Size += 2; return Stream->ReadUInt16(); }
++		int Index() { Size += 4; return Stream->ReadIndex(); }
++		// A reference to something, which has to be of the kind asked for
++		enum Kind { Anything, Variable, FunctionRef, StructRef, ClassRef };
++		void Object(Kind kind)
++		{
++			const int ref = Index();
++			Package* package = Stream->GetPackage();
++			const NameString type = package->GetReferenceType(ref);
++			Check(ref == 0 || !type.IsNone());
++			if (ref == 0 || kind == Anything)
++				return;
++			const std::string name = type.ToString();
++			switch (kind)
++			{
++			case Variable: Check(name.size() > 8 && NameString(name.substr(name.size() - 8)) == "Property"); break;
++			case FunctionRef: Check(type == "Function"); break;
++			case StructRef: Check(type == "Struct"); break;
++			default: Check(type == "Class"); break;
++			}
++		}
++		void Skip(int bytes) { Size += bytes; Stream->Skip(bytes); }
++		void Jump() { Targets.push_back(Word()); }
++		void Name() { const int name = Index(); Check(name >= 0 && name < Stream->GetPackage()->GetNameCount()); }
++		void Expr(int depth) { Token(false, depth); }
++
++		void UntilEnd(int depth)
++		{
++			for (int count = 0; ; count++)
++			{
++				Check(count < 64);
++				if (Token(false, depth, true))
++					return;
++			}
++		}
++
++		void New(NewInstruction kind, int depth)
++		{
++			if (!(Decided & (1u << (int)kind)))
++				throw NeedChoice{ (int)kind };
++			for (const char* c = Layout.Of(kind); *c; c++)
++			{
++				switch (*c)
++				{
++				case 'e': Expr(depth); break;
++				case '*': UntilEnd(depth); break;
++				case 'w': Word(); break;
++				case 'b': Check(Byte() < 32); break;
++				case 's': Byte(); break;
++				case 'i': Object(kind == NewInstruction::Construct ? StructRef : Anything); break;
++				default:
++				{
++					const int count = *c == 'n' ? Index() : Byte();
++					Check(count >= 0 && count < 64);
++					for (int i = 0; i < count; i++)
++					{
++						Object(Variable);
++						Expr(depth);
++					}
++				}
++				}
++			}
++		}
++
++		// True for the end-of-parameters mark
++		bool Token(bool statement, int depth, bool mayEnd = false)
++		{
++			Check(depth++ < 60);
++			const uint8_t byte = Byte();
++			const ExprToken token = (ExprToken)byte;
++
++			uint8_t second = 0;
++			const bool twoBytes = byte >= (uint8_t)ExprToken::ExtendedNative && byte < (uint8_t)ExprToken::FirstNative;
++			if (twoBytes)
++				second = Byte();
++			const NewInstruction added = ScriptLayout::Find(byte, second);
++			if (added != NewInstruction::None)
++			{
++				New(added, depth);
++				return false;
++			}
++			if (byte >= (uint8_t)ExprToken::ExtendedNative)
++			{
++				UntilEnd(depth);
++				return false;
++			}
++			if (token >= ExprToken::MinConversion && token < ExprToken::MaxConversion)
++			{
++				Check(!statement);
++				Expr(depth);
++				return false;
++			}
++
++			switch (token)
++			{
++			// What only stands at the start of a statement
++			case ExprToken::Return: Check(statement); Expr(depth); break;
++			case ExprToken::Switch: Check(statement); Byte(); Expr(depth); break;
++			case ExprToken::Jump: Check(statement); Jump(); break;
++			case ExprToken::JumpIfNot: Check(statement); Jump(); Expr(depth); break;
++			case ExprToken::Stop: Check(statement); break;
++			case ExprToken::Assert: Check(statement); Word(); Expr(depth); break;
++			case ExprToken::Case: { Check(statement); const int next = Word(); if (next != 0xffff) { Targets.push_back(next); Expr(depth); } break; }
++			case ExprToken::LabelTable:
++				Check(statement);
++				while (true)
++				{
++					const int name = Index();
++					Check(name >= 0 && name < Stream->GetPackage()->GetNameCount());
++					Skip(4);
++					if (Stream->GetPackage()->GetName(name).IsNone())
++						break;
++				}
++				break;
++			case ExprToken::GotoLabel: Check(statement); Expr(depth); break;
++			case ExprToken::EatString: Check(statement); Expr(depth); break;
++			case ExprToken::Let: Check(statement); Expr(depth); Expr(depth); break;
++			case ExprToken::LetBool: Check(statement); Expr(depth); Expr(depth); break;
++			case ExprToken::Iterator: Check(statement); Expr(depth); Jump(); break;
++			case ExprToken::IteratorPop: Check(statement); break;
++			case ExprToken::IteratorNext: Check(statement); break;
++
++			// What only stands inside of one
++			case ExprToken::EndFunctionParms: Check(mayEnd); return true;
++			case ExprToken::Self:
++			case ExprToken::IntZero:
++			case ExprToken::IntOne:
++			case ExprToken::True:
++			case ExprToken::False:
++			case ExprToken::NoObject: Check(!statement); break;
++			case ExprToken::IntConst:
++			case ExprToken::FloatConst: Check(!statement); Skip(4); break;
++			case ExprToken::RotationConst:
++			case ExprToken::VectorConst: Check(!statement); Skip(12); break;
++			case ExprToken::ByteConst:
++			case ExprToken::IntConstByte: Check(!statement); Byte(); break;
++			case ExprToken::StringConst: Check(!statement); Size += (int)Stream->ReadAsciiZ().size() + 1; break;
++			case ExprToken::UnicodeStringConst: Check(!statement); Size += ((int)Stream->ReadUnicodeZ().size() + 1) * 2; break;
++			case ExprToken::ObjectConst: Check(!statement); Object(Anything); break;
++			case ExprToken::NameConst: Check(!statement); Name(); break;
++			case ExprToken::NativeParm: Object(Variable); break;
++			case ExprToken::StructCmpEq:
++			case ExprToken::StructCmpNe: Check(!statement); Object(StructRef); Expr(depth); Expr(depth); break;
++
++			case ExprToken::Nothing: break;
++			case ExprToken::LocalVariable:
++			case ExprToken::InstanceVariable:
++			case ExprToken::DefaultVariable: Object(Variable); break;
++			case ExprToken::BoolVariable: Expr(depth); break;
++			case ExprToken::StructMember: Object(Variable); Expr(depth); break;
++			case ExprToken::ArrayElement:
++			case ExprToken::DynArrayElement: Expr(depth); Expr(depth); break;
++			case ExprToken::New: Expr(depth); Expr(depth); Expr(depth); Expr(depth); break;
++			case ExprToken::MetaCast:
++			case ExprToken::DynamicCast: Object(ClassRef); Expr(depth); break;
++			case ExprToken::Skip: Word(); Expr(depth); break;
++			case ExprToken::ClassContext:
++			case ExprToken::Context: Expr(depth); Word(); Byte(); Expr(depth); break;
++			case ExprToken::VirtualFunction:
++			case ExprToken::GlobalFunction: Name(); UntilEnd(depth); break;
++			case ExprToken::FinalFunction: Object(FunctionRef); UntilEnd(depth); break;
++			default: Check(false);
++			}
++			return false;
++		}
++
++		ObjectStream* Stream;
++		const ScriptLayout& Layout;
++		uint32_t Decided;
++		int Size = 0;
++		std::vector<int> Starts;
++		std::vector<int> Targets;
++	};
++
++	// The ways of storing each of them that nothing has spoken against yet, the likelier ones first
++	std::vector<uint16_t> Possible[Kinds];
++	bool Seen[Kinds] = {};
++
++	std::vector<uint16_t>& PossibleFor(int kind)
++	{
++		if (Possible[kind].empty())
++		{
++			for (size_t i = 0; i < Variants(kind).size(); i++)
++				Possible[kind].push_back((uint16_t)i);
++		}
++		return Possible[kind];
++	}
++
++	const uint32_t AllKinds = (1u << Kinds) - 1;
++
++	class Search
++	{
++	public:
++		Search(ObjectStream* stream, int scriptSize, int bytesAfter) : Stream(stream), ScriptSize(scriptSize), BytesAfter(bytesAfter), Start(stream->Tell()) {}
++		~Search() { Stream->Seek(Start); }
++
++		enum Answer { Fits, Wrong, Needs };
++		int Needed = 0;
++
++		Answer Try(const ScriptLayout& layout, uint32_t decided)
++		{
++			Stream->Seek(Start);
++			try
++			{
++				DryRun(Stream, layout, decided).Run(ScriptSize);
++				return EndsRight() ? Fits : Wrong;
++			}
++			catch (const NeedChoice& need)
++			{
++				Needed = need.Kind;
++				return Needs;
++			}
++			catch (const std::exception&)
++			{
++				return Wrong;
++			}
++		}
++
++		// The first combination that fits
++		bool Find(ScriptLayout& layout, uint32_t decided)
++		{
++			if (++Tries > 6000)
++				return false;
++			const Answer answer = Try(layout, decided);
++			if (answer != Needs)
++				return answer == Fits;
++			const int kind = Needed;
++			for (uint16_t variant : PossibleFor(kind))
++			{
++				layout.Variant[kind] = variant;
++				if (Find(layout, decided | (1u << kind)))
++					return true;
++			}
++			return false;
++		}
++
++		// Strikes out what this script speaks against. True if that was anything.
++		bool Exclude()
++		{
++			ScriptLayout layout;
++			uint32_t decided = 0;
++			for (int kind = 0; kind < Kinds; kind++)
++			{
++				if (Possible[kind].size() == 1)
++				{
++					layout.Variant[kind] = Possible[kind][0];
++					decided |= 1u << kind;
++				}
++			}
++			if (Try(layout, decided) != Needs)
++				return false;
++			const int kind = Needed;
++			std::vector<uint16_t> left;
++			for (uint16_t variant : PossibleFor(kind))
++			{
++				// One that leads to another open question may still be right.
++				layout.Variant[kind] = variant;
++				if (Try(layout, decided | (1u << kind)) != Wrong)
++					left.push_back(variant);
++			}
++			if (left.empty() || left.size() == Possible[kind].size())
++				return false;
++			Possible[kind] = std::move(left);
++			Seen[kind] = true;
++			return true;
++		}
++
++	private:
++		bool EndsRight()
++		{
++			if (BytesAfter == ScriptLayout::Unknown)
++				return true;
++			const int left = (int)Stream->BytesLeft();
++			if (BytesAfter != ScriptLayout::Function)
++				return left == BytesAfter;
++			if (left != 7 && left != 9)
++				return false;
++			// Two more bytes for a function that goes over the network
++			Stream->Skip(3);
++			const bool net = (Stream->ReadUInt32() & 0x40) != 0;
++			return net == (left == 9);
++		}
++
++		ObjectStream* Stream;
++		int ScriptSize, BytesAfter;
++		uint32_t Start;
++		int Tries = 0;
++	};
++}
++
++static bool SkipToScript(ObjectStream* stream)
++{
++	if (!stream->ReadName().IsNone())
++		return false;
++	stream->ReadIndex(); // the function it replaces
++	stream->ReadIndex(); // next
++	stream->ReadIndex(); // source text
++	stream->ReadIndex(); // first variable
++	stream->ReadIndex(); // name
++	stream->Skip(8); // line and position
++	return true;
++}
++
++const char* ScriptLayout::Of(NewInstruction instruction) const
++{
++	return Variants((int)instruction)[Variant[(int)instruction]].c_str();
++}
++
++bool ScriptLayout::NeedsSecondByte(uint8_t first)
++{
++	return first >= (uint8_t)ExprToken::ExtendedNative && first < (uint8_t)ExprToken::FirstNative;
++}
++
++NewInstruction ScriptLayout::Find(uint8_t first, uint8_t second)
++{
++	if (!engine->LaunchInfo.IsUnreal1_227())
++		return NewInstruction::None;
++	if (first == 0x37)
++		return NewInstruction::Construct;
++	const int number = NeedsSecondByte(first) ? ((first - (int)ExprToken::ExtendedNative) << 8) + second : first;
++	if (number == 0x21E)
++		return NewInstruction::Ternary;
++	if (engine->LaunchInfo.gameSubVersion < 10)
++		return NewInstruction::None;
++	switch (number)
++	{
++	case 0x15: return NewInstruction::MapKey;
++	case 0x35: return NewInstruction::EatConstructor;
++	case 0xD1: return NewInstruction::ConstReference;
++	case 0x191: return NewInstruction::IsValid;
++	case 0x1F3: return NewInstruction::ArrayOperation;
++	case 0x201: return NewInstruction::MapHas;
++	case 0x203: return NewInstruction::ArrayIterator;
++	case 0x204: return NewInstruction::MapIterator;
++	case 0x217: return NewInstruction::MapRemove;
++	case 0x21A: return NewInstruction::MapEmpty;
++	case 0x21D: return NewInstruction::AnyOperation;
++	case 0x288: return NewInstruction::Delete;
++	default: return NewInstruction::None;
++	}
++}
++
++bool ScriptLayout::Choose(ObjectStream* stream, int scriptSize, int bytesAfter)
++{
++	Search search(stream, scriptSize, bytesAfter);
++	for (int kind = 0; kind < Kinds; kind++)
++		Variant[kind] = Possible[kind].empty() ? 0 : Possible[kind][0];
++	return search.Try(*this, AllKinds) == Search::Fits || search.Find(*this, 0);
++}
++
++void ScriptLayout::Learn(Package* package)
++{
++	struct Script { uint32_t Offset; int Size, Index; };
++	std::vector<Script> scripts;
++	for (int index = 0; index < package->GetExportCount(); index++)
++	{
++		try
++		{
++			if (package->GetExportClassName(index) != "Function")
++				continue;
++			auto stream = package->OpenObjectStream(index, "Function", nullptr);
++			if (stream->GetVersion() <= 63 || !SkipToScript(stream.get()))
++				continue;
++			const int size = stream->ReadInt32();
++			if (size > 0 && size < 4000)
++				scripts.push_back({ stream->Tell(), size, index });
++		}
++		catch (const std::exception&)
++		{
++		}
++	}
++	std::sort(scripts.begin(), scripts.end(), [](const Script& a, const Script& b) { return a.Size < b.Size; });
++
++	// Again and again, as what was learned from one may make the next one readable
++	for (int round = 0; round < 6; round++)
++	{
++		bool changed = false;
++		for (const Script& script : scripts)
++		{
++			auto stream = package->OpenObjectStream(script.Index, "Function", nullptr);
++			stream->Seek(script.Offset);
++			Search search(stream.get(), script.Size, Function);
++			changed |= search.Exclude();
++		}
++		if (!changed)
++			break;
++	}
++
++	static bool told[Kinds] = {};
++	for (int kind = 0; kind < Kinds; kind++)
++	{
++		if (Seen[kind] && !told[kind])
++		{
++			told[kind] = true;
++			LogMessage("227 instruction " + std::to_string(kind) + " is stored as " + Variants(kind)[Possible[kind][0]] + (Possible[kind].size() > 1 ? ", or in " + std::to_string(Possible[kind].size() - 1) + " other ways" : std::string()));
++		}
++	}
++}
+diff --git a/src/SurrealEngine/SurrealEngine/VM/NewInstructions.h b/src/SurrealEngine/SurrealEngine/VM/NewInstructions.h
+new file mode 100644
+index 0000000..24258d3
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/VM/NewInstructions.h
+@@ -0,0 +1,52 @@
++#pragma once
++
++#include <cstdint>
++
++class ObjectStream;
++class Package;
++
++// Unreal 227 added instructions to the script language, most of them with 227j. Their numbers are
++// public, how their operands are stored is not. Every script says how long it is, though, and its
++// jumps have to land on the start of a statement. That is enough to tell which way of reading is right.
++enum class NewInstruction : uint8_t
++{
++	Construct,		// Construct<Vector>(1, 2, 3)
++	MapKey,			// Map[key]
++	EatConstructor,	// a constructed value nobody uses
++	ConstReference,
++	IsValid,		// IsValid(x), IsDefined(x)
++	ArrayOperation,	// List.Add(x), AddUnique, RemoveValue, Find
++	ArrayIterator,	// foreach List(value, index)
++	MapIterator,	// foreach Map(key, value)
++	MapHas,
++	MapRemove,
++	MapEmpty,
++	AnyOperation,	// variables of type any
++	Ternary,		// a ? b : c
++	Delete,
++	Count,
++	None = 255
++};
++
++// How the operands of each of them are read. The letters:
++// e an expression, * expressions up to the end-of-parameters mark, w two bytes, b one byte, i an index,
++// s a byte that is of no interest here, n a count as an index and then as many pairs of index and expression, c the same with a one byte count
++struct ScriptLayout
++{
++	uint16_t Variant[(int)NewInstruction::Count] = {};
++
++	const char* Of(NewInstruction instruction) const;
++
++	// Which new instruction starts with this byte, or None. The second byte is only asked for when needed.
++	static NewInstruction Find(uint8_t first, uint8_t second);
++	static bool NeedsSecondByte(uint8_t first);
++
++	// Finds the layout for the script at the stream's position. Leaves the position alone. Returns false
++	// if none fits. After the script, the object has to have exactly this much left: 0 or more bytes,
++	// Function or Unknown.
++	enum { Function = -1, Unknown = -2 };
++	bool Choose(ObjectStream* stream, int scriptSize, int bytesAfter);
++
++	// Finds out from the functions of one package, the short ones first, before any of them is loaded
++	static void Learn(Package* package);
++};
+diff --git a/src/SurrealEngine/SurrealEngine/VM/RunNewInstruction.cpp b/src/SurrealEngine/SurrealEngine/VM/RunNewInstruction.cpp
+new file mode 100644
+index 0000000..02b5886
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/VM/RunNewInstruction.cpp
+@@ -0,0 +1,279 @@
++
++#include "Precomp.h"
++#include "RunNewInstruction.h"
++#include "Expression.h"
++#include "Frame.h"
++#include "Iterator.h"
++#include "Engine.h"
++#include "Packages/Core/UStruct.h"
++#include "Packages/Core/Properties/UArrayProperty.h"
++#include "Packages/Core/Properties/UMapProperty.h"
++#include "Packages/Core/Properties/UStructProperty.h"
++#include "Packages/Engine/Actors/UActor.h"
++#include "Utils/Logger.h"
++
++namespace
++{
++	typedef UMapProperty::Map Map;
++
++	ScriptArray* ArrayOf(ExpressionValue& value)
++	{
++		return value.GetType() == ExpressionValueType::ValueArray ? static_cast<ScriptArray*>(value.VariableData()) : nullptr;
++	}
++
++	UMapProperty* MapTypeOf(ExpressionValue& value)
++	{
++		return value.VariableData() ? UObject::TryCast<UMapProperty>(value.VariableType()) : nullptr;
++	}
++
++	// The key has to be of exactly the map's kind to be found.
++	MapPropertyValue KeyFor(UMapProperty* type, const ExpressionValue& key)
++	{
++		MapPropertyValue result(type->Key);
++		ExpressionValue::At(result.Data, type->Key).Store(key);
++		return result;
++	}
++
++	class ArrayIterator : public Iterator
++	{
++	public:
++		ArrayIterator(const ExpressionValue& list, const ExpressionValue& value, const ExpressionValue& index) : List(list), Value(value), Index(index) {}
++
++		bool Next() override
++		{
++			ScriptArray* array = ArrayOf(List);
++			if (!array || Position >= array->GetSize())
++				return false;
++			Value.Store(List.DynArrayItemAt((int)Position));
++			if (Index.GetType() == ExpressionValueType::ValueInt)
++				Index.Store(ExpressionValue::IntValue((int)Position));
++			Position++;
++			return true;
++		}
++
++	private:
++		ExpressionValue List, Value, Index;
++		size_t Position = 0;
++	};
++
++	class MapIterator : public Iterator
++	{
++	public:
++		MapIterator(ExpressionValue& map, const ExpressionValue& key, const ExpressionValue& value) : Type(MapTypeOf(map)), Data(Type ? static_cast<Map*>(map.VariableData()) : nullptr), Key(key), Value(value)
++		{
++			// What is called in between may change the map.
++			if (Data)
++			{
++				for (const auto& entry : *Data)
++					Keys.push_back(entry.first);
++			}
++		}
++
++		bool Next() override
++		{
++			while (Position < Keys.size())
++			{
++				auto found = Data->find(Keys[Position++]);
++				if (found == Data->end())
++					continue;
++				Key.Store(ExpressionValue::At(found->first.Data, Type->Key));
++				Value.Store(ExpressionValue::At(found->second.Data, Type->Value));
++				return true;
++			}
++			return false;
++		}
++
++	private:
++		UMapProperty* Type;
++		Map* Data;
++		ExpressionValue Key, Value;
++		std::vector<MapPropertyValue> Keys;
++		size_t Position = 0;
++	};
++
++	UStructProperty* TypeFor(UStruct* type)
++	{
++		static std::map<UStruct*, GCRoot<UStructProperty>> types;
++		auto it = types.find(type);
++		if (it == types.end())
++		{
++			auto prop = GC::Alloc<UStructProperty>(type->Name, nullptr, ObjectFlags::Native);
++			prop->SetStruct(type);
++			it = types.emplace(type, GCRoot<UStructProperty>(prop)).first;
++		}
++		return it->second.get();
++	}
++
++	ExpressionValue Construct(NewInstructionExpression* expr, ExpressionValue* args, int count)
++	{
++		if (!expr->Struct)
++			return ExpressionValue::NothingValue();
++		// Made in a block of its own, so that its members can be reached like those of a variable
++		UStructProperty* type = TypeFor(expr->Struct);
++		MapPropertyValue made(type);
++		std::vector<UProperty*> members;
++		for (UProperty* prop : expr->Struct->Properties)
++			members.push_back(prop);
++		for (int i = 0; i < count; i++)
++		{
++			UProperty* member = i < (int)expr->Members.size() && expr->Members[i] ? expr->Members[i] : i < (int)members.size() ? members[i] : nullptr;
++			if (member && args[i].GetType() != ExpressionValueType::Nothing)
++				ExpressionValue::Variable(made.Data, member).Store(args[i]);
++		}
++		ExpressionValue result = ExpressionValue::At(made.Data, type);
++		result.Load();
++		return result;
++	}
++
++	ExpressionValue ArrayOperation(int operation, ExpressionValue* args, int count)
++	{
++		// Stored as a value of its own in some builds
++		if (operation < 0 && count >= 3 && !ArrayOf(args[0]) && args[0].GetType() == ExpressionValueType::ValueByte)
++		{
++			operation = args[0].ToByte();
++			args++;
++			count--;
++		}
++		ScriptArray* array = count >= 2 ? ArrayOf(args[0]) : nullptr;
++		if (!array)
++			return ExpressionValue::IntValue(-1);
++
++		UProperty* member = nullptr;
++		if (count >= 3 && args[1].GetType() == ExpressionValueType::ValueName)
++		{
++			if (auto structs = UObject::TryCast<UStructProperty>(array->GetType()))
++			{
++				for (UProperty* prop : structs->Struct->Properties)
++				{
++					if (prop->Name == args[1].ToName())
++						member = prop;
++				}
++			}
++		}
++		const ExpressionValue& wanted = args[member ? 2 : 1];
++
++		const auto find = [&]()
++		{
++			for (int i = 0; i < (int)array->GetSize(); i++)
++			{
++				ExpressionValue item = args[0].DynArrayItemAt(i);
++				if ((member ? item.Member(member) : item).IsEqual(wanted))
++					return i;
++			}
++			return -1;
++		};
++		const auto add = [&]()
++		{
++			ExpressionValue value = wanted; // may be an item of this very list
++			value.Load();
++			const int index = (int)array->GetSize();
++			args[0].DynArrayItemAt(index).Store(value);
++			return index;
++		};
++
++		switch (operation)
++		{
++		case 0: return ExpressionValue::IntValue(add());
++		case 1: { const int index = find(); return ExpressionValue::IntValue(index >= 0 ? index : add()); }
++		case 2:
++		{
++			const int index = find();
++			if (index >= 0)
++				array->Remove(index, 1);
++			return ExpressionValue::BoolValue(index >= 0);
++		}
++		case 3: return ExpressionValue::IntValue(find());
++		default: return ExpressionValue::IntValue(-1);
++		}
++	}
++}
++
++ExpressionValue RunNewInstruction(NewInstructionExpression* expr, ExpressionValue* args, int count)
++{
++	switch (expr->Instruction)
++	{
++	case NewInstruction::Construct:
++		return Construct(expr, args, count);
++
++	case NewInstruction::MapKey:
++		if (count >= 2)
++		{
++			const int map = MapTypeOf(args[0]) ? 0 : 1;
++			if (UMapProperty* type = MapTypeOf(args[map]))
++			{
++				MapPropertyValue& value = (*static_cast<Map*>(args[map].VariableData()))[KeyFor(type, args[1 - map])];
++				if (!value.Data)
++					value = MapPropertyValue(type->Value);
++				return ExpressionValue::At(value.Data, type->Value);
++			}
++		}
++		return ExpressionValue::NothingValue();
++
++	case NewInstruction::MapHas:
++	case NewInstruction::MapRemove:
++		if (UMapProperty* type = count >= 2 ? MapTypeOf(args[0]) : nullptr)
++		{
++			Map& map = *static_cast<Map*>(args[0].VariableData());
++			auto found = map.find(KeyFor(type, args[1]));
++			if (found == map.end())
++				return ExpressionValue::BoolValue(false);
++			if (expr->Instruction == NewInstruction::MapRemove)
++				map.erase(found);
++			else if (count >= 3)
++				args[2].Store(ExpressionValue::At(found->second.Data, type->Value));
++			return ExpressionValue::BoolValue(true);
++		}
++		return ExpressionValue::BoolValue(false);
++
++	case NewInstruction::MapEmpty:
++		if (count >= 1 && MapTypeOf(args[0]))
++			static_cast<Map*>(args[0].VariableData())->clear();
++		return ExpressionValue::NothingValue();
++
++	case NewInstruction::ArrayIterator:
++	case NewInstruction::MapIterator:
++	{
++		const ExpressionValue nothing;
++		if (count >= 2 && MapTypeOf(args[0]))
++			Frame::CreatedIterator = std::make_unique<MapIterator>(args[0], args[1], count >= 3 ? args[2] : nothing);
++		else if (count >= 2)
++			Frame::CreatedIterator = std::make_unique<ArrayIterator>(args[0], args[1], count >= 3 ? args[2] : nothing);
++		return ExpressionValue::NothingValue();
++	}
++
++	case NewInstruction::ArrayOperation:
++		return ArrayOperation(expr->Operation, args, count);
++
++	case NewInstruction::IsValid:
++		if (count < 1 || args[0].GetType() == ExpressionValueType::Nothing)
++			return ExpressionValue::BoolValue(false);
++		return ExpressionValue::BoolValue(args[0].GetType() != ExpressionValueType::ValueObject || args[0].ToObject());
++
++	case NewInstruction::EatConstructor:
++	case NewInstruction::ConstReference:
++		return count >= 1 ? args[count - 1] : ExpressionValue::NothingValue();
++
++	case NewInstruction::Delete:
++		// Actors go at once, everything else once nobody refers to it
++		if (count >= 1 && args[0].GetType() == ExpressionValueType::ValueObject)
++		{
++			if (UActor* actor = UObject::TryCast<UActor>(args[0].ToObject()))
++				actor->Destroy();
++			if (args[0].IsVariable())
++				args[0].Store(ExpressionValue::ObjectValue(nullptr));
++		}
++		return ExpressionValue::NothingValue();
++
++	case NewInstruction::AnyOperation:
++	{
++		static bool told = false;
++		if (!told)
++			LogMessage("Not available: variables of type any");
++		told = true;
++		return ExpressionValue::NothingValue();
++	}
++
++	default:
++		return ExpressionValue::NothingValue();
++	}
++}
+diff --git a/src/SurrealEngine/SurrealEngine/VM/RunNewInstruction.h b/src/SurrealEngine/SurrealEngine/VM/RunNewInstruction.h
+new file mode 100644
+index 0000000..19ccbff
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/VM/RunNewInstruction.h
+@@ -0,0 +1,10 @@
++#pragma once
++
++#include "ExpressionValue.h"
++
++class NewInstructionExpression;
++template<typename T> class ArrayView;
++
++// Runs an instruction of Unreal 227 whose operands are known already. Ternary is not one of them: it
++// must not look at the side that was not chosen.
++ExpressionValue RunNewInstruction(NewInstructionExpression* expr, ExpressionValue* args, int count);
 diff --git a/src/SurrealEngine/SurrealWidgets/src/window/uwp/uwp_display_window.cpp b/src/SurrealEngine/SurrealWidgets/src/window/uwp/uwp_display_window.cpp
 index c6a2e31..34290de 100644
 --- a/src/SurrealEngine/SurrealWidgets/src/window/uwp/uwp_display_window.cpp
@@ -16254,7 +19743,7 @@ index 0000000..d9c8da8
 +if __name__ == '__main__':
 +    sys.exit(main())
 diff --git a/uwp/AppxManifest.xml b/uwp/AppxManifest.xml
-index b128687..ee0bc34 100644
+index b128687..1fcecd7 100644
 --- a/uwp/AppxManifest.xml
 +++ b/uwp/AppxManifest.xml
 @@ -8,7 +8,7 @@
@@ -16262,7 +19751,7 @@ index b128687..ee0bc34 100644
        Name="Rockso85.SurrealX"
        Publisher="CN=SurrealUWPDev"
 -      Version="1.0.0.0"
-+      Version="1.0.20.0"
++      Version="1.0.21.0"
        ProcessorArchitecture="x64" />
  
    <Properties>
@@ -266928,10 +270417,10 @@ index 474d721..647a805 100644
  
 diff --git a/uwp/src/ftp_sync.cpp b/uwp/src/ftp_sync.cpp
 new file mode 100644
-index 0000000..9e7dc1d
+index 0000000..6576a23
 --- /dev/null
 +++ b/uwp/src/ftp_sync.cpp
-@@ -0,0 +1,739 @@
+@@ -0,0 +1,751 @@
 +// Startup game-folder picker: USB (read in place) or FTP (copied into LocalState).
 +// The FTP address and login are typed in the app and kept in LocalState\server.txt.
 +#include <winsock2.h>
@@ -267535,10 +271024,22 @@ index 0000000..9e7dc1d
 +    }
 +}
 +
++// Which Unreal the folder holds, as its scripts tell: 226, 2279 for 227i, 22710 for 227j and later.
++int unrealVersion(const fs::path& root) {
++    std::ifstream file(root / L"System" / L"Core.u", std::ios::binary);
++    const std::string core((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
++    const auto has = [&](const char* name) { return core.find(name) != std::string::npos; };
++    if (has("ObjectArchetype") || has("ScriptHook")) return 22710;
++    if (has("QuatVRotate") || has("Array_Size")) return 2279;
++    return core.empty() ? 0 : 226;
++}
++
 +// Main menu. Returns 0 to start the game, 1 to fetch new files, 2 to change folder.
 +int mainMenu(const std::string& game, bool ftp) {
 +    fs::path root = fs::u8path(game);
 +    int sel = 0;
++    const int version = unrealVersion(root);
++    const std::wstring title = version == 2279 ? L"Unreal Gold 227i" : version == 22710 ? L"Unreal Gold 227j or 227k" : L"Unreal Gold";
 +    while (true) {
 +        auto on = readLines(root / L"System" / L"mutators.txt");
 +        auto amount = readLines(root / L"System" / L"extra-monsters.txt");
@@ -267547,7 +271048,7 @@ index 0000000..9e7dc1d
 +        enum { Play, PickMap, Enemies, Mutators, Fetch, Folder };
 +        std::vector<int> actions{ Play, PickMap, Enemies, Mutators };
 +        std::vector<Row> rows{
-+            Row(L"Play", L"", L"Goes to Unreal. Continue, new game and loading are in the menu there."),
++            Row(L"Play", L"", version == 22710 ? L"Goes to Unreal. 227j and 227k are experimental, here as well." : L"Goes to Unreal. Continue, new game and loading are in the menu there."),
 +            Row(L"Pick a map", L"", L"Starts any level in your Maps folder."),
 +            Row(L"Extra enemies", L"+" + std::to_wstring(extra) + L"%", L"How many more creatures join the ones a level has. +100% is twice as many."),
 +            Row(L"Mutators", on.empty() ? L"None" : std::to_wstring(on.size()) + L" on", L"Mods that change the rules, from the ones in your System folder.") };
@@ -267559,7 +271060,7 @@ index 0000000..9e7dc1d
 +        actions.push_back(Folder);
 +        rows.push_back(Row(L"Change game folder", L"", L"Another copy of the game, or another server."));
 +        rows[4].separated();
-+        sel = ask(L"Unreal Gold", rows, sel);
++        sel = ask(title, rows, sel);
 +        const int action = actions[sel];
 +        if (action == Mutators) { mutatorMenu(root); continue; }
 +        if (action == Folder) return 2;
