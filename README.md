@@ -16,7 +16,7 @@ What changed from version to version is in the [changelog](CHANGELOG.md).
 | --- | --- |
 | **The game** | Unreal and Return to Na Pali, from Unreal Gold 226b or with OldUnreal's 227i patch. 227j and 227k work as an experiment. |
 | **Campaigns** | Finds the campaigns in the game folder and lists them under New Game, each with its own rules. |
-| **Online** | Lists the servers that are running and joins those with Unreal 227. Levels and mods you lack are fetched while joining. |
+| **Online** | Lists the servers that are running and joins those with Unreal 227. Host a co-op game or a match yourself, for other consoles and PCs. Levels and mods that are missing are fetched while joining. |
 | **Co-op style** | The GemDagger opens a shop, kills are money, and you come back in the same level after dying. |
 | **More to fight** | Extra enemies, exchanged enemies and guns, drops, elites and bosses, each with a slider for how much and from where. |
 | **Mods** | A page for all of them. Look inside, try things, and switch off any creature, gun, setting or whole mod. |
@@ -115,11 +115,33 @@ put it into the game folder yourself.
 Joining was tested with dedicated servers of Unreal 227i and 227k. Servers of older versions are listed but
 cannot be joined.
 
+## Hosting a game
+
+**Game > Host a Game**: choose a level, the rules (co-op, deathmatch, team games, or rules that a mod
+brings), the difficulty, how many may play and, if you like, a password. You play along on the same console.
+It needs a game folder with Unreal 227.
+
+- **In the same house**, the others find it under **Online Servers > At home**, or type in the address that
+  the page shows.
+- **Over the internet**, your router has to pass the UDP ports **7777** and **7778** on to the console, and
+  the others type in your router's address. The game does not appear on the public lists.
+- PCs can join too, with the same version of 227: `open 192.168.1.20:7777` in the console of the game.
+- Everyone needs the mods that you have switched on. Those that may be handed out come from you while
+  joining, which takes a while for big ones. Switch off what you do not need.
+- In co-op, everyone goes to the next level together and keeps what he carries.
+- The game does not stop for menus, and it cannot be saved, while it is open to others.
+- **Your Online Game** in the same menu shows who is there, sends someone away, takes everyone to another
+  level, or closes the door.
+
+Tested were two copies of this build, and the 227k client for Linux on a host of this build. All of that ran
+on a PC; it has not been tried between real consoles yet.
+
 ## Good to know
 
 - 227j and 227k change from build to build. Keep a folder with 226b or 227i as well.
 - Mods are as good as their makers left them. If one misbehaves, switch it off under **Mods**.
-- Static meshes of 227 are not drawn yet.
+- Still missing from 227: terrain, fluid surfaces, ropes and cloth, bones that scripts move, the web
+  administration and the level editor.
 
 ## Credits and licence
 

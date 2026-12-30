@@ -6,7 +6,50 @@ together from the patches themselves: every version that is in the history of th
 compared with the one before it. Numbers that are missing were test builds or went straight into the
 next one.
 
-## 1.0.33 (30 December 2026)
+## 2.0.0 (30 December 2026)
+
+A new first number, because this is hardly the program anymore that 1.0.0 was: online play, campaigns,
+Unreal 227, mods, a shop and new light have come since. Everything up to the repairs is new. What follows
+them was first built as 1.0.33.
+
+**Static meshes of 227**
+- They are drawn, with the light and fog of the room they stand in, and mirrored or see-through where they
+  are made that way. Pieces of ground, machines and lifts in levels made for 227 were missing until now.
+- They are solid. You walk on them, ride them, and shots, grenades and creatures' eyes stop at their real
+  shape instead of a cylinder around it.
+- Meshes that a level stretches in one direction are drawn stretched.
+
+**Host a Game**
+- **Game > Host a Game** opens a level to others, for co-op or a match: other consoles with this build, and
+  PCs with the same version of 227. Rules, difficulty, places, name and password are chosen there.
+- Games in the same house show up under **Online Servers > At home**.
+- Guests get missing levels and mods from the host, follow into the next level and keep what they carry.
+- **Your Online Game** shows who is there, sends someone away, or takes everyone to another level.
+
+**Projectors of 227**
+- Pictures that a level or a mod throws onto walls are drawn: on the level, on doors and lifts, on static
+  meshes, and on creatures where the maker wants it. **Projected pictures** switches them off.
+
+**Shadows**
+- Shadows of creatures and things, bullet holes and scorch marks also fall on doors, lifts and static
+  meshes. Static meshes throw shadows of their own when the light of a level is worked out anew.
+
+**Script functions**
+- About ninety functions that 227 added for mods and that did nothing until now do their work: rotations
+  as quaternions, curves, tracing against the shape of a mesh, sorting, calling functions by name, reading
+  and writing properties as text, drawing turned and stretched pictures, writing on screens in a level,
+  lights that only fall on one thing, and more.
+
+**Repairs**
+- Music in the Ogg format could end the game when the piece was over and started again.
+- Stopping time could end the game when something disappeared in that moment.
+- **As a guest on servers**, you did not hear the sounds that the server plays, and doors and lifts stood
+  still. Both work now.
+- With 227k, about thirty of the levels tried here, some from the campaign, could not be loaded: a class of theirs
+  has moved in that version. All of them load now.
+- Lists in mods made for 227k came in empty. In one level it rained chess pieces because of that.
+- Scripts that asked whether one text comes after another got the wrong answer.
+- A script that writes without choosing a font no longer ends the game.
 
 **Online play**
 - You can join servers from **Game > Online Servers**, not only look at them. It works with servers of
