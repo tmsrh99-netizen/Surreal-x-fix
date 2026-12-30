@@ -101,7 +101,7 @@ index 372b761..847fcef 100644
  
  Level geometry is lit the way the original engine lights it. At load, the zone's ambient plus every
 diff --git a/src/SurrealEngine/CMakeLists.txt b/src/SurrealEngine/CMakeLists.txt
-index 2108c3d..5c1fe2c 100644
+index 2108c3d..30e1350 100644
 --- a/src/SurrealEngine/CMakeLists.txt
 +++ b/src/SurrealEngine/CMakeLists.txt
 @@ -40,6 +40,49 @@ set(SURREALCOMMON_SOURCES
@@ -154,7 +154,7 @@ index 2108c3d..5c1fe2c 100644
  	SurrealEngine/Engine.h
  	SurrealEngine/GameFolder.cpp
  	SurrealEngine/GameFolder.h
-@@ -54,6 +97,10 @@ set(SURREALCOMMON_SOURCES
+@@ -54,8 +97,14 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Utils/Convert.cpp
  	SurrealEngine/Utils/Convert.h
  	SurrealEngine/Utils/Exception.cpp
@@ -164,8 +164,12 @@ index 2108c3d..5c1fe2c 100644
 +	SurrealEngine/Utils/StackRoom.h
  	SurrealEngine/Utils/Exception.h
  	SurrealEngine/Utils/File.cpp
++	SurrealEngine/Utils/LaterFile.cpp
++	SurrealEngine/Utils/LaterFile.h
  	SurrealEngine/Utils/File.h
-@@ -125,6 +172,7 @@ set(SURREALCOMMON_SOURCES
+ 	SurrealEngine/Utils/Logger.cpp
+ 	SurrealEngine/Utils/Logger.h
+@@ -125,6 +174,7 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Render/VisibleCorona.cpp
  	SurrealEngine/Render/VisibleCorona.h
  	SurrealEngine/Render/VisibleDecal.cpp
@@ -173,7 +177,7 @@ index 2108c3d..5c1fe2c 100644
  	SurrealEngine/Render/VisibleDecal.h
  	SurrealEngine/Render/VisibleFrame.cpp
  	SurrealEngine/Render/VisibleFrame.h
-@@ -145,6 +193,10 @@ set(SURREALCOMMON_SOURCES
+@@ -145,6 +195,10 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Render/BspClipper.cpp
  	SurrealEngine/Render/BspClipper.h
  	SurrealEngine/VM/NativeFunc.cpp
@@ -184,7 +188,7 @@ index 2108c3d..5c1fe2c 100644
  	SurrealEngine/VM/Frame.cpp
  	SurrealEngine/VM/ExpressionValue.h
  	SurrealEngine/VM/StructValue.h
-@@ -202,6 +254,8 @@ set(SURREALCOMMON_SOURCES
+@@ -202,6 +256,8 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Native/NScriptedTexture.cpp
  	SurrealEngine/Native/NPawn.cpp
  	SurrealEngine/Native/NGameInfo.h
@@ -193,7 +197,7 @@ index 2108c3d..5c1fe2c 100644
  	SurrealEngine/Native/NGameInfo.cpp
  	SurrealEngine/Native/NStatLogFile.h
  	SurrealEngine/Native/NWarpZoneInfo.cpp
-@@ -795,6 +849,18 @@ set(SURREALCOMMON_SOURCES
+@@ -795,6 +851,18 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Light/LightActorTree.h
  	SurrealEngine/Light/LightEffect.cpp
  	SurrealEngine/Light/LightEffect.h
@@ -343,10 +347,10 @@ index c643f8b..dcafc97 100644
  	std::function<void(const std::string&)> writeOutput;
  };
 diff --git a/src/SurrealEngine/SurrealEngine/Engine.cpp b/src/SurrealEngine/SurrealEngine/Engine.cpp
-index 17a4a6d..149834f 100644
+index 17a4a6d..b4991aa 100644
 --- a/src/SurrealEngine/SurrealEngine/Engine.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Engine.cpp
-@@ -10,9 +10,33 @@ extern "C" void SurrealStageLog(const char* msg);
+@@ -10,10 +10,36 @@ extern "C" void SurrealStageLog(const char* msg);
  #include "Utils/File.h"
  #include "Utils/StrTools.h"
  #include "Utils/SHA1Sum.h"
@@ -378,9 +382,12 @@ index 17a4a6d..149834f 100644
 +#include "Packages/Engine/Actors/Inventory/UWeapon.h"
 +#include "Render/ItemPreview.h"
  #include "Package/PackageManager.h"
++#include "Package/PackageWriter.h"
++#include "Utils/LaterFile.h"
  #include "Package/ObjectStream.h"
  #include "Packages/Core/UClass.h"
-@@ -29,6 +53,7 @@ extern "C" void SurrealStageLog(const char* msg);
+ #include "Packages/Core/UFunction.h"
+@@ -29,6 +55,7 @@ extern "C" void SurrealStageLog(const char* msg);
  #include "Packages/Engine/Actors/UActor.h"
  #include "Packages/Engine/Actors/UHUD.h"
  #include "Packages/Engine/Actors/Inventory/UWeapon.h"
@@ -388,7 +395,7 @@ index 17a4a6d..149834f 100644
  #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
  #include "Packages/Engine/Actors/Info/ULevelInfo.h"
  #include "Packages/Engine/Actors/Info/UGameInfo.h"
-@@ -71,11 +96,1174 @@ extern "C" void SurrealStageLog(const char* msg);
+@@ -71,11 +98,1174 @@ extern "C" void SurrealStageLog(const char* msg);
  #include "VM/ScriptCall.h"
  #include "Video/VideoPlayer.h"
  #include "Utils/Convert.h"
@@ -1563,7 +1570,7 @@ index 17a4a6d..149834f 100644
  Engine::Engine(GameLaunchInfo launchinfo) : LaunchInfo(launchinfo)
  {
  	engine = this;
-@@ -200,8 +1388,8 @@ void Engine::Run()
+@@ -200,8 +1390,8 @@ void Engine::Run()
  	consoleGamepad.SetStickDeadzone(consoleMenuDeadzone);
  	consoleAutoSwitch = IniBool("SurrealConsole", "AutoSwitch", true);
  	consoleCrosshair = IniBool("SurrealConsole", "Crosshair", true);
@@ -1574,7 +1581,7 @@ index 17a4a6d..149834f 100644
  	consoleCrosshairStyle = atoi(packages->GetIniValue("user", "SurrealConsole", "CrosshairStyle", "0").c_str());
  	if (consoleCrosshairStyle < 0 || consoleCrosshairStyle > 5)
  		consoleCrosshairStyle = 0;
-@@ -231,6 +1419,79 @@ void Engine::Run()
+@@ -231,6 +1421,79 @@ void Engine::Run()
  	if (RenderDevice* device = window->GetRenderDevice())
  	{
  		device->PostProcess = consolePostProcess;
@@ -1654,7 +1661,7 @@ index 17a4a6d..149834f 100644
  
  		// Withdrawn, with nothing on the settings page to reach them: live level lighting never
  		// matched the baked look, and the screen-space gather lit 0.3 percent of a frame because a
-@@ -260,12 +1521,13 @@ void Engine::Run()
+@@ -260,19 +1523,24 @@ void Engine::Run()
  
  	STAGE("stage: loading map");
  	if (LaunchInfo.url.empty())
@@ -1673,7 +1680,18 @@ index 17a4a6d..149834f 100644
  
  	auto objprop = GC::Alloc<UObjectProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
  	auto vecprop = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
-@@ -286,9 +1548,14 @@ void Engine::Run()
+ 	auto rotprop = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
+ 
+ 	bool firstCall = true;
++#if defined(SURREAL_CONSOLE)
++	LogMessage(std::string("The console runs this as ") + (HostApp::FullPower() == 1 ? "a game" : HostApp::FullPower() == 0 ? "an app, with less power" : "something unknown"));
++#endif
+ 	int slowFrameLogs = 0;
++	const auto since = [](std::chrono::steady_clock::time_point then) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - then).count(); };
+ 
+ 	float currentZoneTimeDilation = 1.0f; // Unreal 227 allows zones to specify their own time dilations
+ 
+@@ -286,9 +1554,14 @@ void Engine::Run()
  		// Check if there is a new map to load (next level, saved game etc.): load it if that's the case
  
  		// Tick everything
@@ -1690,7 +1708,14 @@ index 17a4a6d..149834f 100644
  		float realTimeElapsed = CalcTimeElapsed();
  		// A stall is otherwise invisible in the log: name it so a report of "mini freezes" can
  		// be matched against the frame that caused it.
-@@ -300,6 +1567,11 @@ void Engine::Run()
+@@ -297,9 +1570,18 @@ void Engine::Run()
+ 			slowFrameLogs++;
+ 			LogMessage("Slow frame: " + std::to_string((int)(realTimeElapsed * 1000.0f)) + " ms");
+ 		}
++		const auto frameStart = std::chrono::steady_clock::now();
++#if defined(SURREAL_CONSOLE)
++		PackageWriter::FinishSaving(false);
++#endif
  		float entryLevelElapsed = EntryLevel ? realTimeElapsed * clamp(EntryLevelInfo->TimeDilation() * currentZoneTimeDilation, 0.0025f, 25.0f) : 0.0f;
  		float levelElapsed = realTimeElapsed * clamp(LevelInfo->TimeDilation() * currentZoneTimeDilation, 0.0025f, 25.0f);
  
@@ -1702,7 +1727,7 @@ index 17a4a6d..149834f 100644
  		TotalTime += realTimeElapsed;
  
  		if (EntryLevel && EntryLevel != Level)
-@@ -338,7 +1610,10 @@ void Engine::Run()
+@@ -338,7 +1620,10 @@ void Engine::Run()
  
  		if (EntryLevel && EntryLevel != Level)
  			EntryLevel->Tick(entryLevelElapsed, m_GamePaused);
@@ -1713,7 +1738,7 @@ index 17a4a6d..149834f 100644
  
  		// Pawn and HUD settings (auto switch, crosshair, FOV) can only be written once
  		// those objects exist, and they are recreated by travel and by save loads.
-@@ -363,12 +1638,18 @@ void Engine::Run()
+@@ -363,12 +1648,22 @@ void Engine::Run()
  				ExpressionValue::Variable(&CameraLocation, vecprop),
  				ExpressionValue::Variable(&CameraRotation, rotprop)
  				});
@@ -1727,12 +1752,16 @@ index 17a4a6d..149834f 100644
  
  		viewport->SetViewportRect(0, 0, engine->window->GetPixelWidth(), engine->window->GetPixelHeight());
 +		Doing = "drawing";
++		const double gameTime = since(frameStart);
  		render->DrawGame(levelElapsed);
++#if defined(SURREAL_CONSOLE)
++		MeasureFrame(gameTime, since(frameStart) - gameTime, realTimeElapsed);
++#endif
 +		Doing = "saving or changing level";
  
  		// Save the game if there is a request for it
  		if (SaveGameInfo.SaveGameSlot != DONT_SAVE_GAME)
-@@ -398,18 +1679,14 @@ void Engine::Run()
+@@ -398,18 +1693,14 @@ void Engine::Run()
  					ClientTravelInfo.TravelType = ETravelType::TRAVEL_Relative;
  					pendingInventoryTravel.clear();
  					BeginLoadingScreen(MapLabelFromURL(LevelInfo->URL.Map));
@@ -1753,7 +1782,7 @@ index 17a4a6d..149834f 100644
  				}
  				else
  				{
-@@ -417,9 +1694,7 @@ void Engine::Run()
+@@ -417,9 +1708,7 @@ void Engine::Run()
  					ClientTravelInfo.TravelType = ETravelType::TRAVEL_Absolute;
  					pendingInventoryTravel.clear();
  					BeginLoadingScreen(MapLabelFromURL(UnrealURL(LevelInfo->URL, LevelInfo->NextURL()).Map));
@@ -1764,7 +1793,7 @@ index 17a4a6d..149834f 100644
  				}
  			}
  		}
-@@ -427,9 +1702,7 @@ void Engine::Run()
+@@ -427,9 +1716,7 @@ void Engine::Run()
  		if (ClientTravelInfo.URL.HasOption("restart"))
  		{
  			BeginLoadingScreen(MapLabelFromURL(LevelInfo->URL.Map));
@@ -1775,7 +1804,7 @@ index 17a4a6d..149834f 100644
  		}
  
  		if (ClientTravelInfo.URL.HasOption("load"))
-@@ -453,9 +1726,7 @@ void Engine::Run()
+@@ -453,9 +1740,7 @@ void Engine::Run()
  			else
  				pendingInventoryTravel.clear();
  			BeginLoadingScreen(MapLabelFromURL(url.Map));
@@ -1786,7 +1815,18 @@ index 17a4a6d..149834f 100644
  		}
  
  		if (ClientTravelInfo.TravelToEntryLevel)
-@@ -812,6 +2083,11 @@ void Engine::ClientTravel(const std::string& newURL, ETravelType travelType, boo
+@@ -492,6 +1777,10 @@ void Engine::Run()
+ 	}
+ 	packages->SetIniValue("System", "Engine.SurrealWindowSystem", "WindowSystem", windowingSystemName);
+ 	packages->SaveAllIniFiles();
++#if defined(SURREAL_CONSOLE)
++	PackageWriter::FinishSaving(true);
++	LaterFile::Finish();
++#endif
+ 
+ 	LogMessage("Closing window...");
+ 	CloseWindow();
+@@ -812,6 +2101,11 @@ void Engine::ClientTravel(const std::string& newURL, ETravelType travelType, boo
  		return;
  	}
  
@@ -1798,7 +1838,7 @@ index 17a4a6d..149834f 100644
  	// If the URL doesn't contain the player info, add them here.
  	// As they have to persist somehow
  	for (std::string optionKey : { "Name", "Class", "team", "skin", "Face", "Voice", "OverrideClass" })
-@@ -874,6 +2150,8 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
+@@ -874,6 +2168,8 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
  
  	if (!teleporterTag.empty())
  		url.Portal = teleporterTag;
@@ -1807,7 +1847,7 @@ index 17a4a6d..149834f 100644
  	for (std::string optionKey : { "Name", "Class", "team", "skin", "Face", "Voice", "OverrideClass" })
  	{
  		url.Options.push_back(optionKey + "=" + packages->GetIniValue("user", "DefaultPlayer", optionKey));
-@@ -881,6 +2159,36 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
+@@ -881,6 +2177,36 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
  	return url;
  }
  
@@ -1844,7 +1884,7 @@ index 17a4a6d..149834f 100644
  void Engine::LoadEntryMap()
  {
  	// The entry map is the map you see in the game when no other map is playing. For example when disconnected from a server. It is always loaded and running.
-@@ -899,6 +2207,11 @@ void Engine::LoadEntryMap()
+@@ -899,6 +2225,11 @@ void Engine::LoadEntryMap()
  
  void Engine::UnloadMap()
  {
@@ -1856,7 +1896,7 @@ index 17a4a6d..149834f 100644
  	if (LevelPackage && LevelPackage != EntryLevelPackage)
  		packages->UnloadPackage(LevelPackage);
  
-@@ -913,8 +2226,20 @@ void Engine::UnloadMap()
+@@ -913,8 +2244,20 @@ void Engine::UnloadMap()
  	// GC::Collect();
  }
  
@@ -1878,7 +1918,7 @@ index 17a4a6d..149834f 100644
  	ClientTravelInfo.URL.Clear();
  
  	if (Level)
-@@ -998,7 +2323,7 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
+@@ -998,7 +2341,7 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
  		// Note: the events may spawn actors. We can't use iterators here.
  		// Spawned objects must be initialized twice.
  		// DX breaks if SetInitialState isn't called a second time on the spawned inventory after DeusExCarcass.PostBeginPlay finishes.
@@ -1887,8 +1927,13 @@ index 17a4a6d..149834f 100644
  		for (size_t i = 0; i < Level->Actors.size(); i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::BeginPlay); }
  		for (size_t i = 0; i < Level->Actors.size(); i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::PostBeginPlay); }
  		for (size_t i = 0; i < Level->Actors.size(); i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::SetInitialState); }
-@@ -1020,6 +2345,14 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
+@@ -1018,8 +2361,19 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
+ 
+ void Engine::LoadFromSaveFile(const UnrealURL& url)
  {
++#if defined(SURREAL_CONSOLE)
++	PackageWriter::FinishSaving(true);
++#endif
  	ClientTravelInfo.URL.Clear();
  	pendingInventoryTravel.clear(); // Loading a save is not a map switch - nothing to carry over
 +#if defined(SURREAL_CONSOLE)
@@ -1902,7 +1947,7 @@ index 17a4a6d..149834f 100644
  
  	if (Level)
  		CallEvent(console, EventName::NotifyLevelChange);
-@@ -1071,6 +2404,9 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
+@@ -1071,6 +2425,9 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
  	GameInfo = UObject::Cast<UGameInfo>(LevelInfo->Game());
  	if (!GameInfo)
  		Exception::Throw("Save file has no GameInfo actor for " + LevelPackage->GetPackageName().ToString() + "!");
@@ -1912,7 +1957,7 @@ index 17a4a6d..149834f 100644
  }
  
  void Engine::PossessSavedPlayer()
-@@ -1108,6 +2444,11 @@ void Engine::PossessSavedPlayer()
+@@ -1108,6 +2465,11 @@ void Engine::PossessSavedPlayer()
  	viewport->Actor()->Player() = viewport;
  	CallEvent(viewport->Actor(), EventName::Possess);
  
@@ -1924,7 +1969,7 @@ index 17a4a6d..149834f 100644
  	render->OnMapLoaded();
  }
  
-@@ -1834,6 +3175,47 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1834,6 +3196,47 @@ void Engine::UpdateInput(float timeElapsed)
  
  	ConsoleGamepadState pad = consoleGamepad.Poll(timeElapsed);
  
@@ -1972,7 +2017,7 @@ index 17a4a6d..149834f 100644
  	if (padInputDelay > 0.0f)
  		padInputDelay = std::max(0.0f, padInputDelay - timeElapsed);
  
-@@ -1843,6 +3225,30 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1843,6 +3246,30 @@ void Engine::UpdateInput(float timeElapsed)
  	if (m_GamePaused || padInputDelay > 0.0f)
  		ReleaseGamepadGameplay();
  
@@ -2003,7 +2048,7 @@ index 17a4a6d..149834f 100644
  	if (consoleOverlayVisible)
  	{
  		// The console overlay owns the pad while it is up; the game is paused behind it.
-@@ -1859,6 +3265,13 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1859,6 +3286,13 @@ void Engine::UpdateInput(float timeElapsed)
  
  	if (pad.Start)
  	{
@@ -2017,7 +2062,7 @@ index 17a4a6d..149834f 100644
  		OpenConsoleMenu();
  		return;
  	}
-@@ -1866,6 +3279,87 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1866,6 +3300,87 @@ void Engine::UpdateInput(float timeElapsed)
  	if (!viewport->Actor())
  		return;
  
@@ -2105,7 +2150,7 @@ index 17a4a6d..149834f 100644
  	for (auto& it : activeInputButtons)
  		viewport->Actor()->SetBool(it.first, true);
  	for (auto& it : activeInputAxes)
-@@ -1880,8 +3374,33 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1880,8 +3395,33 @@ void Engine::UpdateInput(float timeElapsed)
  		}
  	}
  
@@ -2140,13 +2185,43 @@ index 17a4a6d..149834f 100644
  }
  
  void Engine::ReleaseGamepadGameplay()
-@@ -1923,8 +3442,121 @@ void Engine::ReleaseGamepadGameplay()
- 	release(padNextItemDown, IK_RightBracket);
- 	release(padUseItemDown, IK_Enter);
- 	release(padTranslatorDown, IK_F2);
-+	release(padDuckDown, IK_C);
- }
+@@ -1908,22 +3448,145 @@ void Engine::ReleaseGamepadGameplay()
  
+ 	auto release = [this](bool& wasDown, EInputKey key)
+ 	{
+-		if (wasDown)
+-		{
+-			wasDown = false;
+-			InputEvent(key, EInputType::IST_Release, 0);
+-		}
+-	};
+-	release(padJumpDown, IK_Space);
+-	release(padFireDown, IK_LeftMouse);
+-	release(padAltFireDown, IK_MiddleMouse);
+-	release(padPrevWeaponDown, IK_MouseWheelUp);
+-	release(padNextWeaponDown, IK_MouseWheelDown);
+-	release(padPrevItemDown, IK_LeftBracket);
+-	release(padNextItemDown, IK_RightBracket);
+-	release(padUseItemDown, IK_Enter);
+-	release(padTranslatorDown, IK_F2);
++		if (wasDown)
++		{
++			wasDown = false;
++			InputEvent(key, EInputType::IST_Release, 0);
++		}
++	};
++	release(padJumpDown, IK_Space);
++	release(padFireDown, IK_LeftMouse);
++	release(padAltFireDown, IK_MiddleMouse);
++	release(padPrevWeaponDown, IK_MouseWheelUp);
++	release(padNextWeaponDown, IK_MouseWheelDown);
++	release(padPrevItemDown, IK_LeftBracket);
++	release(padNextItemDown, IK_RightBracket);
++	release(padUseItemDown, IK_Enter);
++	release(padTranslatorDown, IK_F2);
++	release(padDuckDown, IK_C);
++}
++
 +#if defined(SURREAL_CONSOLE)
 +void Engine::StartOfLevel()
 +{
@@ -2158,6 +2233,16 @@ index 17a4a6d..149834f 100644
 +		Frame::DamageScale = ScaleDamage;
 +		Frame::AimShot = AimHelper::Shot;
 +		Upgrades::StartOfLevel();
++		// Saves from before 1.0.31 can hold a player who kept the jump of boots he no longer has.
++		if (UPlayerPawn* player = viewport->Actor())
++		{
++			const float usual = player->Class->GetDefaultObject<UPawn>()->JumpZ();
++			bool wearing = false;
++			for (UInventory* item = player->Inventory(); item; item = item->Inventory())
++				wearing = wearing || (item->bActive() && !UObject::TryCast<UWeapon>(item));
++			if (!wearing && usual > 0.0f && std::abs(player->JumpZ() - usual * 3.0f) < 1.0f)
++				player->JumpZ() = usual;
++		}
 +		if (const std::string hand = packages->GetIniValue("user", "SurrealConsole", "WeaponHand"); !hand.empty())
 +			ExecCommand({ "SetHand", hand });
 +		enemyAmountApplied = enemyAmount;
@@ -2256,13 +2341,12 @@ index 17a4a6d..149834f 100644
 +	ClientTravelInfo.URL = UnrealURL("?restart");
 +	ClientTravelInfo.TravelType = ETravelType::TRAVEL_Relative;
 +	ClientTravelInfo.TransferItems = false;
-+}
+ }
 +#endif
-+
+ 
  void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
  {
- 	if (!viewport || !viewport->Actor() || !pad.Connected)
-@@ -1987,10 +3619,15 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
+@@ -1987,10 +3650,15 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
  	// bInvertMouse is the game's setting and its look code flips the axis itself.
  	const float lookScale = std::max(0.1f, consoleMenuMouseSensitivity / 5.0f);
  	const float invert = consoleInvertLook ? -1.0f : 1.0f;
@@ -2281,7 +2365,7 @@ index 17a4a6d..149834f 100644
  		padWroteLook = true;
  	}
  	else if (padWroteLook)
-@@ -2008,33 +3645,49 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
+@@ -2008,33 +3676,49 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
  	// Buttons go through the normal keybinding path, so the game's own binds apply.
  	// Every edge is logged: a button that acts as two things at once is otherwise
  	// indistinguishable from a stray binding elsewhere in the input stack.
@@ -2342,7 +2426,7 @@ index 17a4a6d..149834f 100644
  
  	// Firing: a short pulse per trigger press, plus a steady level while a trigger is held.
  	// The pulse alone meant a held trigger rumbled once (and a charge shot, which fires
-@@ -2334,9 +3987,9 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
+@@ -2334,9 +4018,9 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
  			else
  				delta *= 16;
  
@@ -2354,7 +2438,7 @@ index 17a4a6d..149834f 100644
  				if (it != inputAliases.end())
  				{
  					InputCommand(it->second, key, delta);
-@@ -2380,9 +4033,50 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
+@@ -2380,9 +4064,50 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
  	}
  }
  
@@ -2406,7 +2490,7 @@ index 17a4a6d..149834f 100644
  	{
  		if (!target)
  			continue;
-@@ -2406,16 +4100,38 @@ bool Engine::ExecCommand(const Array<std::string>& args)
+@@ -2406,16 +4131,38 @@ bool Engine::ExecCommand(const Array<std::string>& args)
  
  				if (argindex + 1 < args.size())
  				{
@@ -2447,7 +2531,7 @@ index 17a4a6d..149834f 100644
  					default: LogMessage("Unsupported value type found in Engine.ExecCommand"); return false;
  					}
  				}
-@@ -2434,6 +4150,7 @@ bool Engine::ExecCommand(const Array<std::string>& args)
+@@ -2434,6 +4181,7 @@ bool Engine::ExecCommand(const Array<std::string>& args)
  					case ExpressionValueType::ValueFloat: vmArgs.push_back(ExpressionValue::FloatValue(0.0f)); break;
  					case ExpressionValueType::ValueString: vmArgs.push_back(ExpressionValue::StringValue({})); break;
  					case ExpressionValueType::ValueName: vmArgs.push_back(ExpressionValue::NameValue({})); break;
@@ -2455,7 +2539,15 @@ index 17a4a6d..149834f 100644
  					default: LogMessage("Unsupported value type found in Engine.ExecCommand"); return false;
  					}
  				}
-@@ -2528,6 +4245,7 @@ void Engine::OpenConsoleMenu()
+@@ -2482,6 +4230,7 @@ std::vector<Engine::SaveSlot> Engine::CollectSaveSlots()
+ 	// List the save slots the engine can actually load: Save<N>.<ext> files in the engine's
+ 	// own save folder, plus the real map name SaveGameToSlot recorded in [user] SaveGame
+ 	// (the slot filename is not the map name).
++	PackageWriter::FinishSaving(true);
+ 	std::vector<SaveSlot> saves;
+ 	fs::path saveFolder = packages->GetSaveFolderPath();
+ 	if (fs::exists(saveFolder))
+@@ -2528,6 +4277,7 @@ void Engine::OpenConsoleMenu()
  {
  #if defined(SURREAL_CONSOLE)
  	OpenConsoleOverlay();
@@ -2463,11 +2555,30 @@ index 17a4a6d..149834f 100644
  	return;
  #else
  	if (consoleMenu || consoleMenuVisible)
-@@ -2578,7 +4296,61 @@ namespace
- 		MusicVolume = 15,
- 		SoundVolume = 16,
- 		Back = 18,
--		PostProcessing = 19
+@@ -2559,152 +4309,806 @@ void Engine::OpenConsoleMenu()
+ 	consoleMenu->SetFocus();
+ }
+ 
+-#if defined(SURREAL_CONSOLE)
++#if defined(SURREAL_CONSOLE)
++namespace
++{
++	// Settings page rows, in drawing and navigation order.
++	enum class ConsoleOverlaySetting
++	{
++		Brightness = 0,
++		HudScale = 1,
++		FieldOfView = 2,
++		StickDeadzone = 3,
++		Vibration = 4,
++		InvertLook = 5,
++		LookSensitivity = 6,
++		AutoAim = 7,
++		AutoSwitch = 8,
++		Crosshair = 9,
++		MusicVolume = 15,
++		SoundVolume = 16,
++		Back = 18,
 +		PostProcessing = 19,
 +		ModelShadows = 20,
 +		SoftLighting = 21,
@@ -2523,13 +2634,16 @@ index 17a4a6d..149834f 100644
 +		BouncedLight = 72,
 +		ShinyFloors = 73,
 +		TrueShots = 74
- 	};
- 
- 	// Fixed number of writable slots; the load page lists only the ones that exist.
-@@ -2589,6 +4361,122 @@ namespace
- 		return value ? "On" : "Off";
- 	}
- 
++	};
++
++	// Fixed number of writable slots; the load page lists only the ones that exist.
++	const int MaxSaveSlots = 8;
++
++	std::string OnOff(bool value)
++	{
++		return value ? "On" : "Off";
++	}
++
 +	// The sliders of the Rates page
 +	struct RateSwitch { int* Value = nullptr; int Most = 100, Step = 5; const char* Name = nullptr; };
 +	RateSwitch FindRate(ConsoleOverlaySetting setting)
@@ -2646,18 +2760,38 @@ index 17a4a6d..149834f 100644
 +		return saves;
 +	}
 +
- 	// The engine stores volumes as 0..255; ten steps is what a stick can pick on a pad.
- 	std::string VolumeLabel(int volume)
- 	{
-@@ -2621,21 +4509,103 @@ void Engine::BuildConsoleOverlayPage()
- 
- 	auto addItem = [this](const std::string& label, int action)
- 	{
--		consoleOverlayItems.push_back(label);
--		consoleOverlayActions.push_back(action);
--	};
--
--	if (consoleOverlayPage == ConsoleOverlayPage::Root)
++	// The engine stores volumes as 0..255; ten steps is what a stick can pick on a pad.
++	std::string VolumeLabel(int volume)
++	{
++		return std::to_string((int)(volume * 10.0 / 255.0 + 0.5)) + " / 10";
++	}
++
++	std::string OneDecimal(float value)
++	{
++		const int tenths = (int)(value * 10.0f + 0.5f);
++		return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10);
++	}
++
++	std::string Percent(float value)
++	{
++		return std::to_string((int)(value * 100.0f + 0.5f)) + "%";
++	}
++
++	std::string TwoDecimals(float value)
++	{
++		const int hundredths = (int)(value * 100.0f + 0.5f);
++		return std::to_string(hundredths / 100) + "." + (hundredths % 100 < 10 ? "0" : "") + std::to_string(hundredths % 100);
++	}
++}
++
++void Engine::BuildConsoleOverlayPage()
++{
++	consoleOverlayItems.clear();
++	consoleOverlayActions.clear();
++	consoleOverlayScroll = 0;
++
++	auto addItem = [this](const std::string& label, int action)
++	{
 +		consoleOverlayItems.push_back(label);
 +		consoleOverlayActions.push_back(action);
 +	};
@@ -2751,53 +2885,21 @@ index 17a4a6d..149834f 100644
 +		addItem("Any level", -1);
 +	}
 +	else if (consoleOverlayPage == ConsoleOverlayPage::Levels)
- 	{
--		addItem("Resume", 0);
--		// The flyover the app boots into is a cutscene with no player control, so New game is the
--		// only route into a level - and it asks for a difficulty before it starts.
--		addItem(Level ? "New game" : "Start game", 1);
--		// Save and load next: checking a control change means getting back to the same spot.
--		addItem("Save game", 2);
--		addItem("Load game", 3);
--		addItem("Settings", 4);
--		addItem("Quit to dashboard", 5);
++	{
 +		const std::vector<std::string>& levels = Campaigns::Levels();
 +		for (size_t i = 0; i < levels.size(); i++)
 +			addItem(levels[i], (int)i);
- 	}
- 	else if (consoleOverlayPage == ConsoleOverlayPage::Difficulty)
- 	{
-@@ -2644,40 +4614,107 @@ void Engine::BuildConsoleOverlayPage()
- 		addItem("Medium", 1);
- 		addItem("Hard", 2);
- 		addItem("Unreal", 3);
--		addItem("Back", -1);
- 	}
- 	else if (consoleOverlayPage == ConsoleOverlayPage::Settings)
- 	{
--		// Values are part of the label: the overlay has no column layout to align them to.
--		addItem("Brightness: " + Percent(consoleMenuBrightness), 0);
--		addItem("HUD scale: " + OneDecimal(consoleMenuHudScale) + "x", 1);
--		addItem("Field of view: " + std::to_string((int)(consoleMenuFov + 0.5f)), 2);
--		addItem("Stick deadzone: " + TwoDecimals(consoleMenuDeadzone), 3);
--		addItem("Vibration: " + (consoleVibration == 0 ? std::string("Off") : std::to_string(consoleVibration) + " / 10"), 4);
--		addItem("Look inversion: " + OnOff(consoleInvertLook), 5);
--		addItem("Look sensitivity: " + OneDecimal(consoleMenuMouseSensitivity), 6);
--		addItem("Auto aim: " + OnOff(consoleAutoAim), 7);
--		addItem("Auto weapon switch: " + OnOff(consoleAutoSwitch), 8);
--		addItem("Crosshair: " + OnOff(consoleCrosshair), 9);
--		// Sharpening, the filmic curve and the vignette in the present pass, as one switch.
--		addItem("Post processing: " + OnOff(consolePostProcess), 19);
--		// The Lighting and Shadows rows are gone: baked lightmaps and the shadow atlas run as they
--		// are, with nothing on this page to switch them off.
--		addItem("Music volume: " + VolumeLabel(consoleMenuMusicVolume), 15);
--		addItem("Sound volume: " + VolumeLabel(consoleMenuSoundVolume), 16);
--		// No global illumination row. The screen space gather was measured on the target console at
--		// 0.3 percent of the screen lit: a visible surface's hemisphere points at the camera, so its
--		// rays leave through the empty air in front of the viewer and die at the near plane. What did
--		// reach the image flickered over the HUD. The pass and its setting are kept in the code but
--		// there is nothing to switch on until light exists in world space rather than in the frame.
--		addItem("Back", 18);
++	}
++	else if (consoleOverlayPage == ConsoleOverlayPage::Difficulty)
++	{
++		// Unreal Gold's four difficulties; the number is what GameInfo.Difficulty uses.
++		addItem("Easy", 0);
++		addItem("Medium", 1);
++		addItem("Hard", 2);
++		addItem("Unreal", 3);
++	}
++	else if (consoleOverlayPage == ConsoleOverlayPage::Settings)
++	{
 +		// Values are part of the label: "name: value". One group of settings at a time.
 +		RenderDevice* device = window ? window->GetRenderDevice() : nullptr;
 +		switch (settingsTab)
@@ -2889,35 +2991,37 @@ index 17a4a6d..149834f 100644
 +			addItem("Sound volume: " + VolumeLabel(consoleMenuSoundVolume), 16);
 +			break;
 +		}
- 	}
- 	else if (consoleOverlayPage == ConsoleOverlayPage::Confirm)
- 	{
- 		// Cancel is listed first and selected on arrival, so a pad button still held from the
- 		// previous page lands on the harmless choice.
--		addItem("Cancel", 0);
--		addItem(consoleConfirmPrompt, 1);
++	}
++	else if (consoleOverlayPage == ConsoleOverlayPage::Confirm)
++	{
++		// Cancel is listed first and selected on arrival, so a pad button still held from the
++		// previous page lands on the harmless choice.
 +		addItem("No", 0);
 +		addItem("Yes", 1);
- 	}
- 	else if (consoleOverlayPage == ConsoleOverlayPage::Save)
- 	{
-@@ -2694,17 +4731,296 @@ void Engine::BuildConsoleOverlayPage()
- 			}
- 			addItem("Slot " + std::to_string(slot + 1) + ": " + map, slot);
- 		}
--		addItem("Back", -1);
- 	}
- 	else
- 	{
- 		// Only slots that exist can be loaded, so this page is as long as the save folder is.
--		consoleSaveSlots = CollectSaveSlots();
++	}
++	else if (consoleOverlayPage == ConsoleOverlayPage::Save)
++	{
++		// Fixed slots, so a save can overwrite an existing one. The map name comes from the
++		// ini entry SaveGameToSlot writes, which is the only place a slot's map is recorded.
++		consoleSaveSlots = CollectSaveSlots();
++		for (int slot = 0; slot < MaxSaveSlots; slot++)
++		{
++			std::string map = "empty";
++			for (const SaveSlot& save : consoleSaveSlots)
++			{
++				if (save.Slot == slot)
++					map = save.MapName;
++			}
++			addItem("Slot " + std::to_string(slot + 1) + ": " + map, slot);
++		}
++	}
++	else
++	{
++		// Only slots that exist can be loaded, so this page is as long as the save folder is.
 +		consoleSaveSlots = SavesByAge();
- 		if (consoleSaveSlots.empty())
--			addItem("No saves", -2);
++		if (consoleSaveSlots.empty())
 +			addItem("There are no saved games yet", -2);
- 		for (const SaveSlot& save : consoleSaveSlots)
--			addItem("Slot " + std::to_string(save.Slot + 1) + ": " + save.MapName, save.Slot);
--		addItem("Back", -1);
++		for (const SaveSlot& save : consoleSaveSlots)
 +			addItem(SaveSlotName(save.Slot) + ": " + save.MapName, save.Slot);
 +	}
 +}
@@ -3023,8 +3127,25 @@ index 17a4a6d..149834f 100644
 +	}
 +}
 +
-+namespace
-+{
+ namespace
+ {
+-	// Settings page rows, in drawing and navigation order.
+-	enum class ConsoleOverlaySetting
+-	{
+-		Brightness = 0,
+-		HudScale = 1,
+-		FieldOfView = 2,
+-		StickDeadzone = 3,
+-		Vibration = 4,
+-		InvertLook = 5,
+-		LookSensitivity = 6,
+-		AutoAim = 7,
+-		AutoSwitch = 8,
+-		Crosshair = 9,
+-		MusicVolume = 15,
+-		SoundVolume = 16,
+-		Back = 18,
+-		PostProcessing = 19
 +	struct GraphicsPreset { const char* Name; int Supersampling, Antialiasing; bool SoftLighting, Shadows, SurfaceDetail, Glow, Effects, Extras; };
 +	const GraphicsPreset GraphicsPresets[] =
 +	{
@@ -3034,18 +3155,26 @@ index 17a4a6d..149834f 100644
 +		{ "Balanced", 100, 2, true, true, true, true, true, true },
 +		{ "High", 150, 2, true, true, true, true, true, true },
 +		{ "Maximum", 200, 2, true, true, true, true, true, true }
-+	};
+ 	};
 +	const int PresetCount = (int)std::size(GraphicsPresets);
-+
+ 
+-	// Fixed number of writable slots; the load page lists only the ones that exist.
+-	const int MaxSaveSlots = 8;
+-
+-	std::string OnOff(bool value)
 +	// What the other presets leave to the player
 +	bool AnyExtras()
-+	{
+ 	{
+-		return value ? "On" : "Off";
 +		RenderDevice* device = engine->window ? engine->window->GetRenderDevice() : nullptr;
 +		return (device && device->ShinyFloors) || UTexture::OverridesEnabled || ShapeShadows::Enabled || LightSystem::RichBounce || DynamicShadows::Enabled || LevelMarks::Enabled || LightSystem::BakedMovers || EnemyBars::Mode != EnemyBars::Off;
-+	}
-+
+ 	}
+ 
+-	// The engine stores volumes as 0..255; ten steps is what a stick can pick on a pad.
+-	std::string VolumeLabel(int volume)
 +	int FindGraphicsPreset(RenderDevice* device)
-+	{
+ 	{
+-		return std::to_string((int)(volume * 10.0 / 255.0 + 0.5)) + " / 10";
 +		for (int i = 0; device && i < PresetCount; i++)
 +		{
 +			const GraphicsPreset& p = GraphicsPresets[i];
@@ -3056,29 +3185,41 @@ index 17a4a6d..149834f 100644
 +				return i;
 +		}
 +		return -1;
-+	}
+ 	}
 +}
-+
+ 
+-	std::string OneDecimal(float value)
+-	{
+-		const int tenths = (int)(value * 10.0f + 0.5f);
+-		return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10);
+-	}
 +std::string Engine::GraphicsPresetName()
 +{
 +	const int preset = FindGraphicsPreset(window ? window->GetRenderDevice() : nullptr);
 +	return preset < 0 ? "Custom" : GraphicsPresets[preset].Name;
 +}
-+
+ 
+-	std::string Percent(float value)
 +void Engine::StepVisualSetting(int setting, int direction, bool wrap)
 +{
 +	RenderDevice* device = window ? window->GetRenderDevice() : nullptr;
 +	if (!device)
 +		return;
 +	auto next = [&](int value, int low, int high, int step)
-+	{
+ 	{
+-		return std::to_string((int)(value * 100.0f + 0.5f)) + "%";
+-	}
+-
+-	std::string TwoDecimals(float value)
 +		value += direction * step;
 +		if (value > high) value = wrap ? low : high;
 +		if (value < low) value = wrap ? high : low;
 +		return value;
 +	};
 +	switch ((ConsoleOverlaySetting)setting)
-+	{
+ 	{
+-		const int hundredths = (int)(value * 100.0f + 0.5f);
+-		return std::to_string(hundredths / 100) + "." + (hundredths % 100 < 10 ? "0" : "") + std::to_string(hundredths % 100);
 +	case ConsoleOverlaySetting::Supersampling:
 +		ApplyVisualSetting(setting, next(device->RenderScale, 75, 200, 25));
 +		break;
@@ -3126,7 +3267,114 @@ index 17a4a6d..149834f 100644
 +	}
 +	default:
 +		break;
-+	}
+ 	}
+ }
+ 
+-void Engine::BuildConsoleOverlayPage()
++namespace
+ {
+-	consoleOverlayItems.clear();
+-	consoleOverlayActions.clear();
+-	consoleOverlayScroll = 0;
++	// Where the time went, averaged over the last half second
++	struct { double Game = 0.0, Draw = 0.0, Chip = 0.0, Frame = 0.0; int Batches = 0; } FrameLoad;
++}
+ 
+-	auto addItem = [this](const std::string& label, int action)
+-	{
+-		consoleOverlayItems.push_back(label);
+-		consoleOverlayActions.push_back(action);
+-	};
++void Engine::MeasureFrame(double game, double draw, float elapsed)
++{
++	static decltype(FrameLoad) sum, slow;
++	static int frames = 0, slowParts = 0, told = 0;
++	static double quiet = 0.0;
++	RenderDevice* device = window ? window->GetRenderDevice() : nullptr;
++	// Loading is not playing.
++	if (!device || elapsed > 0.25f)
++		return;
++	sum.Game += game;
++	sum.Draw += draw - device->Cost.Waiting;
++	sum.Chip += device->Cost.Chip;
++	sum.Frame += elapsed * 1000.0;
++	sum.Batches += device->Cost.Batches;
++	quiet += elapsed;
++	if (++frames < 5 || sum.Frame < 500.0)
++		return;
++	FrameLoad = { sum.Game / frames, sum.Draw / frames, sum.Chip / frames, sum.Frame / frames, sum.Batches / frames };
++	sum = {};
++	frames = 0;
+ 
+-	if (consoleOverlayPage == ConsoleOverlayPage::Root)
+-	{
+-		addItem("Resume", 0);
+-		// The flyover the app boots into is a cutscene with no player control, so New game is the
+-		// only route into a level - and it asks for a difficulty before it starts.
+-		addItem(Level ? "New game" : "Start game", 1);
+-		// Save and load next: checking a control change means getting back to the same spot.
+-		addItem("Save game", 2);
+-		addItem("Load game", 3);
+-		addItem("Settings", 4);
+-		addItem("Quit to dashboard", 5);
+-	}
+-	else if (consoleOverlayPage == ConsoleOverlayPage::Difficulty)
++	// While it is too slow the log says why, now and then: the worst half second of the last ten.
++	if (FrameLoad.Frame > 18.5 && !m_GamePaused && !consoleOverlayVisible)
+ 	{
+-		// Unreal Gold's four difficulties; the number is what GameInfo.Difficulty uses.
+-		addItem("Easy", 0);
+-		addItem("Medium", 1);
+-		addItem("Hard", 2);
+-		addItem("Unreal", 3);
+-		addItem("Back", -1);
++		slowParts++;
++		if (FrameLoad.Frame > slow.Frame)
++			slow = FrameLoad;
+ 	}
+-	else if (consoleOverlayPage == ConsoleOverlayPage::Settings)
++	if (quiet < 10.0)
++		return;
++	quiet = 0.0;
++	if (slowParts > 0 && told++ < 400)
+ 	{
+-		// Values are part of the label: the overlay has no column layout to align them to.
+-		addItem("Brightness: " + Percent(consoleMenuBrightness), 0);
+-		addItem("HUD scale: " + OneDecimal(consoleMenuHudScale) + "x", 1);
+-		addItem("Field of view: " + std::to_string((int)(consoleMenuFov + 0.5f)), 2);
+-		addItem("Stick deadzone: " + TwoDecimals(consoleMenuDeadzone), 3);
+-		addItem("Vibration: " + (consoleVibration == 0 ? std::string("Off") : std::to_string(consoleVibration) + " / 10"), 4);
+-		addItem("Look inversion: " + OnOff(consoleInvertLook), 5);
+-		addItem("Look sensitivity: " + OneDecimal(consoleMenuMouseSensitivity), 6);
+-		addItem("Auto aim: " + OnOff(consoleAutoAim), 7);
+-		addItem("Auto weapon switch: " + OnOff(consoleAutoSwitch), 8);
+-		addItem("Crosshair: " + OnOff(consoleCrosshair), 9);
+-		// Sharpening, the filmic curve and the vignette in the present pass, as one switch.
+-		addItem("Post processing: " + OnOff(consolePostProcess), 19);
+-		// The Lighting and Shadows rows are gone: baked lightmaps and the shadow atlas run as they
+-		// are, with nothing on this page to switch them off.
+-		addItem("Music volume: " + VolumeLabel(consoleMenuMusicVolume), 15);
+-		addItem("Sound volume: " + VolumeLabel(consoleMenuSoundVolume), 16);
+-		// No global illumination row. The screen space gather was measured on the target console at
+-		// 0.3 percent of the screen lit: a visible surface's hemisphere points at the camera, so its
+-		// rays leave through the empty air in front of the viewer and die at the near plane. What did
+-		// reach the image flickered over the HUD. The pass and its setting are kept in the code but
+-		// there is nothing to switch on until light exists in world space rather than in the frame.
+-		addItem("Back", 18);
++		int creatures = 0, seen = 0;
++		for (UPawn* pawn = LevelInfo->PawnList(); pawn; pawn = pawn->nextPawn())
++		{
++			creatures++;
++			seen += LevelInfo->TimeSeconds() - pawn->LastRenderTime() < 0.5f ? 1 : 0;
++		}
++		const auto ms = [](double time) { return OneDecimal((float)time); };
++		LogMessage("Slow for " + std::to_string(slowParts / 2.0).substr(0, 4) + " s of 10: " + std::to_string((int)(1000.0 / slow.Frame + 0.5)) + " fps, game " + ms(slow.Game) + " ms, drawing " + ms(slow.Draw) + " ms, chip " +
++			ms(slow.Chip) + " ms, " + std::to_string(slow.Batches) + " batches, " + std::to_string(creatures) + " creatures (" + std::to_string(seen) + " seen), " + std::to_string(Level->Actors.size()) + " things, " +
++			device->RenderSizeText() + ", " + LevelInfo->URL.Map);
+ 	}
+-	else if (consoleOverlayPage == ConsoleOverlayPage::Confirm)
++	slowParts = 0;
++	slow = {};
 +}
 +
 +void Engine::DrawFrameRate(RenderSubsystem& render, int fps)
@@ -3134,7 +3382,9 @@ index 17a4a6d..149834f 100644
 +	if (!consoleShowFps || !window || !window->GetRenderDevice())
 +		return;
 +	MenuPainter paint(render);
-+	paint.TextRight(std::to_string(fps) + " fps   " + window->GetRenderDevice()->RenderSizeText(), paint.Width() - 40.0f, 700.0f, 14.0f, vec4(1.0f, 0.86f, 0.4f, 1.0f));
++	static const int power = HostApp::FullPower();
++	const std::string load = std::string(power == 0 ? "App type is not Game   " : "") + "game " + OneDecimal((float)FrameLoad.Game) + "  drawing " + OneDecimal((float)FrameLoad.Draw) + (FrameLoad.Chip > 0.0 ? "  chip " + OneDecimal((float)FrameLoad.Chip) : "") + " ms   ";
++	paint.TextRight(load + std::to_string(fps) + " fps   " + window->GetRenderDevice()->RenderSizeText(), paint.Width() - 40.0f, 700.0f, 14.0f, vec4(1.0f, 0.86f, 0.4f, 1.0f));
 +}
 +
 +void Engine::OpenShopPage(bool direct)
@@ -3147,10 +3397,20 @@ index 17a4a6d..149834f 100644
 +	BuildConsoleOverlayPage();
 +	// The window has its own ground to stand on, so the level can stay as it is.
 +	if (window && window->GetRenderDevice())
-+	{
+ 	{
+-		// Cancel is listed first and selected on arrival, so a pad button still held from the
+-		// previous page lands on the harmless choice.
+-		addItem("Cancel", 0);
+-		addItem(consoleConfirmPrompt, 1);
 +		window->GetRenderDevice()->WorldDim = 0.8f;
 +		window->GetRenderDevice()->CanvasDim = 0.8f;
-+	}
+ 	}
+-	else if (consoleOverlayPage == ConsoleOverlayPage::Save)
+-	{
+-		// Fixed slots, so a save can overwrite an existing one. The map name comes from the
+-		// ini entry SaveGameToSlot writes, which is the only place a slot's map is recorded.
+-		consoleSaveSlots = CollectSaveSlots();
+-		for (int slot = 0; slot < MaxSaveSlots; slot++)
 +}
 +
 +void Engine::BuyFromShop(bool ammo)
@@ -3171,7 +3431,14 @@ index 17a4a6d..149834f 100644
 +		else if (shopWallet < item->price)
 +			shopMessage = "You need " + std::to_string(item->price - shopWallet) + " more frags";
 +		else if (Upgrades::Raise(cls, kind))
-+		{
+ 		{
+-			std::string map = "empty";
+-			for (const SaveSlot& save : consoleSaveSlots)
+-			{
+-				if (save.Slot == slot)
+-					map = save.MapName;
+-			}
+-			addItem("Slot " + std::to_string(slot + 1) + ": " + map, slot);
 +			AddPoints(-item->price);
 +			packages->SetIniValue("user", "SurrealShop", "Upgrades", Upgrades::AsText());
 +			shopMessageGood = true;
@@ -3180,9 +3447,10 @@ index 17a4a6d..149834f 100644
 +			BuildConsoleOverlayPage();
 +			consoleOverlayIndex = index;
 +			consoleOverlayScroll = scroll;
-+		}
+ 		}
+-		addItem("Back", -1);
 +		return;
-+	}
+ 	}
 +	const int price = ammo ? AmmoPrice(*item) : item->price;
 +	const std::string name = ammo ? "ammunition for the " + item->name : item->name;
 +
@@ -3195,15 +3463,22 @@ index 17a4a6d..149834f 100644
 +		shopMessage = "You need " + std::to_string(price - shopWallet) + " more frags";
 +	else if (!DeliverItem(wanted))
 +		shopMessage = "There is no room for it here";
-+	else
-+	{
+ 	else
+ 	{
+-		// Only slots that exist can be loaded, so this page is as long as the save folder is.
+-		consoleSaveSlots = CollectSaveSlots();
+-		if (consoleSaveSlots.empty())
+-			addItem("No saves", -2);
+-		for (const SaveSlot& save : consoleSaveSlots)
+-			addItem("Slot " + std::to_string(save.Slot + 1) + ": " + save.MapName, save.Slot);
+-		addItem("Back", -1);
 +		AddPoints(-price);
 +		shopMessageGood = true;
 +		shopMessage = "Bought " + name;
  	}
  }
  
-@@ -2716,6 +5032,9 @@ void Engine::OpenConsoleOverlay()
+@@ -2716,6 +5120,9 @@ void Engine::OpenConsoleOverlay()
  	consoleOverlayVisible = true;
  	consoleOverlayPage = ConsoleOverlayPage::Root;
  	consoleOverlayIndex = 0;
@@ -3213,7 +3488,7 @@ index 17a4a6d..149834f 100644
  	BuildConsoleOverlayPage();
  
  	// UE1 pauses through Level.Pauser, so setting the pauser and SetPause together is what
-@@ -2736,15 +5055,94 @@ void Engine::OpenConsoleOverlay()
+@@ -2736,15 +5143,94 @@ void Engine::OpenConsoleOverlay()
  	LogMessage("Console menu: overlay opened");
  }
  
@@ -3311,7 +3586,7 @@ index 17a4a6d..149834f 100644
  		return;
  	}
  
-@@ -2755,34 +5153,109 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2755,34 +5241,109 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		{
  			// Back is the same answer as Cancel: return to the page that asked.
  			consoleOverlayPage = consoleConfirmKind == 1 ? ConsoleOverlayPage::Save
@@ -3427,7 +3702,7 @@ index 17a4a6d..149834f 100644
  	}
  
  	const bool settingsPage = consoleOverlayPage == ConsoleOverlayPage::Settings;
-@@ -2795,6 +5268,39 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2795,6 +5356,39 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		switch ((ConsoleOverlaySetting)stepAction)
  		{
  		default:
@@ -3467,7 +3742,7 @@ index 17a4a6d..149834f 100644
  			break;
  		case ConsoleOverlaySetting::Brightness:
  			ApplyBrightness(consoleMenuBrightness + step * 0.05f);
-@@ -2836,6 +5342,32 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2836,6 +5430,32 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			ApplyCrosshair(step > 0.0f);
  			BuildConsoleOverlayPage();
  			break;
@@ -3500,7 +3775,7 @@ index 17a4a6d..149834f 100644
  		case ConsoleOverlaySetting::PostProcessing:
  			ApplyPostProcessing(step > 0.0f);
  			BuildConsoleOverlayPage();
-@@ -2876,6 +5408,38 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2876,6 +5496,38 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			ApplyCrosshair(!consoleCrosshair);
  			BuildConsoleOverlayPage();
  			break;
@@ -3539,7 +3814,7 @@ index 17a4a6d..149834f 100644
  		case ConsoleOverlaySetting::PostProcessing:
  			ApplyPostProcessing(!consolePostProcess);
  			BuildConsoleOverlayPage();
-@@ -2885,21 +5449,85 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2885,21 +5537,85 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			consoleOverlayIndex = 0;
  			BuildConsoleOverlayPage();
  			break;
@@ -3632,7 +3907,7 @@ index 17a4a6d..149834f 100644
  		{
  			// Remembered, so the next New game opens on the same difficulty.
  			consoleDifficulty = action;
-@@ -2910,6 +5538,13 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2910,6 +5626,13 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		return;
  	}
  
@@ -3646,7 +3921,7 @@ index 17a4a6d..149834f 100644
  	if (consoleOverlayPage == ConsoleOverlayPage::Confirm)
  	{
  		const int kind = consoleConfirmKind;
-@@ -2921,7 +5556,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2921,7 +5644,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		{
  			// Cancel, or a question that lost its subject: back to where it came from.
  			consoleOverlayPage = kind == 1 ? ConsoleOverlayPage::Save
@@ -3655,7 +3930,7 @@ index 17a4a6d..149834f 100644
  			consoleOverlayIndex = 0;
  			BuildConsoleOverlayPage();
  		}
-@@ -2937,6 +5572,16 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2937,6 +5660,16 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		{
  			LoadConsoleSaveSlot(slot);
  		}
@@ -3672,7 +3947,7 @@ index 17a4a6d..149834f 100644
  		else
  		{
  			CloseConsoleOverlay();
-@@ -2947,13 +5592,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2947,13 +5680,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  
  	if (consoleOverlayPage == ConsoleOverlayPage::Save)
  	{
@@ -3687,7 +3962,7 @@ index 17a4a6d..149834f 100644
  		{
  			// Writing over a save is worth one question, and the slot may already hold a map.
  			std::string map;
-@@ -2976,18 +5615,17 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2976,18 +5703,17 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  
  	if (consoleOverlayPage == ConsoleOverlayPage::Load)
  	{
@@ -3713,7 +3988,7 @@ index 17a4a6d..149834f 100644
  			consoleOverlayPage = ConsoleOverlayPage::Confirm;
  			consoleOverlayIndex = 0;
  			BuildConsoleOverlayPage();
-@@ -2995,15 +5633,88 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2995,15 +5721,88 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		return;
  	}
  
@@ -3805,7 +4080,7 @@ index 17a4a6d..149834f 100644
  		break;
  	case 2:
  		consoleOverlayPage = ConsoleOverlayPage::Save;
-@@ -3015,15 +5726,10 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -3015,15 +5814,10 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		consoleOverlayIndex = 0;
  		BuildConsoleOverlayPage();
  		break;
@@ -3822,7 +4097,7 @@ index 17a4a6d..149834f 100644
  		consoleOverlayPage = ConsoleOverlayPage::Confirm;
  		consoleOverlayIndex = 0;
  		BuildConsoleOverlayPage();
-@@ -3031,6 +5737,31 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -3031,6 +5825,31 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  	}
  }
  
@@ -3854,7 +4129,7 @@ index 17a4a6d..149834f 100644
  void Engine::LoadConsoleSaveSlot(int slot)
  {
  	// Unpause first, exactly as the desktop menu does before it travels.
-@@ -3041,6 +5772,19 @@ void Engine::LoadConsoleSaveSlot(int slot)
+@@ -3041,6 +5860,19 @@ void Engine::LoadConsoleSaveSlot(int slot)
  		LoadFromSaveFile(UnrealURL("?load=" + std::to_string(slot)));
  		PossessSavedPlayer();
  		LogMessage("Console menu: loaded " + (Level && Level->package ? Level->package->GetPackageName().ToString() : std::string("?")));
@@ -3874,7 +4149,7 @@ index 17a4a6d..149834f 100644
  	}
  	catch (const std::exception& e)
  	{
-@@ -3065,18 +5809,299 @@ void Engine::CloseConsoleOverlay()
+@@ -3065,18 +5897,299 @@ void Engine::CloseConsoleOverlay()
  	// confirming press does not immediately act in game.
  	padInputDelay = 0.3f;
  	ReleaseAllInput();
@@ -4178,7 +4453,7 @@ index 17a4a6d..149834f 100644
  	// Everything else is dimmed while the menu is up; the menu itself is the exception.
  	float savedCanvasDim = 1.0f;
  	if (render.Device)
-@@ -3085,84 +6110,310 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
+@@ -3085,84 +6198,310 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
  		render.Device->CanvasDim = 1.0f;
  	}
  
@@ -4557,12 +4832,13 @@ index 17a4a6d..149834f 100644
  
  	if (render.Device)
  		render.Device->CanvasDim = savedCanvasDim;
-@@ -3252,7 +6503,21 @@ bool Engine::SaveGameFromMenu(int slot)
+@@ -3252,7 +6591,22 @@ bool Engine::SaveGameFromMenu(int slot)
  	const std::string description = Level->package->GetPackageName().ToString();
  	try
  	{
 +#if defined(SURREAL_CONSOLE)
 +		const auto started = std::chrono::steady_clock::now();
++		PackageWriter::InBackground = true;
 +		SaveGameToSlot(slot, description);
 +		AddPoints(0);
 +		packages->SetIniValue("user", "SaveGame", "Points" + std::to_string(slot), std::to_string(shopWallet));
@@ -4579,7 +4855,7 @@ index 17a4a6d..149834f 100644
  		LogMessage("Console menu: saved slot " + std::to_string(slot) + " (" + description + ")");
  		return true;
  	}
-@@ -3265,35 +6530,49 @@ bool Engine::SaveGameFromMenu(int slot)
+@@ -3265,35 +6619,49 @@ bool Engine::SaveGameFromMenu(int slot)
  
  void Engine::StartNewGame()
  {
@@ -4649,7 +4925,7 @@ index 17a4a6d..149834f 100644
  }
  
  void Engine::ApplyMusicVolume(int volume)
-@@ -3981,7 +7260,7 @@ void Engine::ApplyPostProcessing(bool enabled)
+@@ -3981,7 +7349,7 @@ void Engine::ApplyPostProcessing(bool enabled)
  	consolePostProcess = enabled;
  	if (window && window->GetRenderDevice())
  		window->GetRenderDevice()->PostProcess = enabled;
@@ -4659,7 +4935,7 @@ index 17a4a6d..149834f 100644
  }
  
 diff --git a/src/SurrealEngine/SurrealEngine/Engine.h b/src/SurrealEngine/SurrealEngine/Engine.h
-index 5e5ecab..50cf61d 100644
+index 5e5ecab..3d3ce69 100644
 --- a/src/SurrealEngine/SurrealEngine/Engine.h
 +++ b/src/SurrealEngine/SurrealEngine/Engine.h
 @@ -77,9 +77,20 @@ public:
@@ -4716,7 +4992,7 @@ index 5e5ecab..50cf61d 100644
  	ConsoleOverlayPage consoleOverlayPage = ConsoleOverlayPage::Root;
  	int consoleOverlayIndex = 0;
  	// First visible row. The list is taller than the canvas once HUD scale shrinks it.
-@@ -291,10 +305,34 @@ public:
+@@ -291,10 +305,35 @@ public:
  	int consoleConfirmKind = 0;
  	int consoleConfirmSlot = -1;
  	std::string consoleConfirmPrompt;
@@ -4743,6 +5019,7 @@ index 5e5ecab..50cf61d 100644
 +	std::string GraphicsPresetName();
 +	float SettingPosition(int setting);
 +	void DrawFrameRate(RenderSubsystem& render, int fps);
++	void MeasureFrame(double game, double draw, float elapsed);
  	void UpdateConsoleOverlay(const ConsoleGamepadState& pad);
 +	void StepConsoleOverlay(const ConsoleGamepadState& pad);
 +	void PlayMenuSound(const char* name);
@@ -5050,10 +5327,10 @@ index 0000000..21aa328
 +};
 diff --git a/src/SurrealEngine/SurrealEngine/Light/FogVolume.cpp b/src/SurrealEngine/SurrealEngine/Light/FogVolume.cpp
 new file mode 100644
-index 0000000..544dfc9
+index 0000000..8c68582
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/Light/FogVolume.cpp
-@@ -0,0 +1,366 @@
+@@ -0,0 +1,370 @@
 +
 +#include "Precomp.h"
 +#include "FogVolume.h"
@@ -5221,6 +5498,8 @@ index 0000000..544dfc9
 +	struct Mover { vec3 Location; float Radius; vec3 Color; float Score; };
 +	std::vector<Mover> movers;
 +	std::map<UActor*, Lamp> now;
++	// Lamps that stay where they are hardly change, so they are looked through a few times a second.
++	const bool look = !Busy && (More || Turn++ % 6 == 0);
 +	for (UActor* light : lights)
 +	{
 +		if (light->bDeleteMe() || light->LightType() == LT_BackdropLight || light->bSpecialLit())
@@ -5238,6 +5517,8 @@ index 0000000..544dfc9
 +				movers.push_back({ location, radius, color, bright * radius / (distance + 200.0f) });
 +			continue;
 +		}
++		if (!look)
++			continue;
 +		Lamp lamp;
 +		lamp.Location = location;
 +		lamp.Radius = radius;
@@ -5256,7 +5537,7 @@ index 0000000..544dfc9
 +		now[light] = lamp;
 +	}
 +
-+	if (!Busy)
++	if (look)
 +	{
 +		if (Waiting)
 +		{
@@ -5288,12 +5569,12 @@ index 0000000..544dfc9
 +
 +		const int cx = (int)std::floor(eye.x / CellSize) - SizeX / 2, cy = (int)std::floor(eye.y / CellSize) - SizeY / 2, cz = (int)std::floor(eye.z / CellSize) - SizeZ / 2;
 +		std::vector<std::pair<float, int>> wanted;
-+		const bool look = More || !changed.empty() || cx != CornerX || cy != CornerY || cz != CornerZ;
++		const bool measure = More || !changed.empty() || cx != CornerX || cy != CornerY || cz != CornerZ;
 +		More = false;
 +		CornerX = cx;
 +		CornerY = cy;
 +		CornerZ = cz;
-+		for (int z = cz; look && z < cz + SizeZ; z++)
++		for (int z = cz; measure && z < cz + SizeZ; z++)
 +		{
 +			for (int y = cy; y < cy + SizeY; y++)
 +			{
@@ -5422,10 +5703,10 @@ index 0000000..544dfc9
 +}
 diff --git a/src/SurrealEngine/SurrealEngine/Light/FogVolume.h b/src/SurrealEngine/SurrealEngine/Light/FogVolume.h
 new file mode 100644
-index 0000000..214580b
+index 0000000..9461beb
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/Light/FogVolume.h
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,87 @@
 +#pragma once
 +
 +#include "Math/vec.h"
@@ -5433,6 +5714,7 @@ index 0000000..214580b
 +#include <condition_variable>
 +#include <cstdint>
 +#include <map>
++#include <unordered_map>
 +#include <mutex>
 +#include <thread>
 +#include <vector>
@@ -5492,8 +5774,9 @@ index 0000000..214580b
 +	bool Moving = false, More = true;
 +	int CornerX = 0x7fffffff, CornerY = 0, CornerZ = 0;
 +	int Version = 0;
-+	std::map<UActor*, vec3> Seen;		// where lamps were first, to know the ones that move
++	std::unordered_map<UActor*, vec3> Seen;		// where lamps were first, to know the ones that move
 +	std::map<UActor*, Lamp> Known;
++	int Turn = 0;
 +
 +	// Handed to the thread, and not touched here while it works
 +	std::vector<int> Order;
@@ -7091,7 +7374,7 @@ index f13e7ec..7f126b6 100644
  	std::map<uint64_t, std::pair<int, std::unique_ptr<LightmapTexture>>> fogtextures;
  	Array<UActor*> FogBalls;
 diff --git a/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp b/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp
-index d5530d1..53253c3 100644
+index d5530d1..23cb283 100644
 --- a/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp
 @@ -1,6 +1,7 @@
@@ -7406,6 +7689,24 @@ index d5530d1..53253c3 100644
  		float invRadius = 1.0f / lightRadius;
  		out.Lights[lightIndex].InvRadiusSquared = invRadius * invRadius;
  		lightIndex++;
+@@ -446,7 +599,7 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
+ 
+ 	// Actor lighting is the one path that has three ways to end up lit by ambient alone, and they
+ 	// need different fixes: no lights found near the mesh, ScaleGlow zero (it multiplies the whole
+-	// light term), or the per-pixel path not taken at all. Say which, once per 240 meshes.
++	// light term), or the per-pixel path not taken at all. Say which, once in a long while.
+ 	static int actorLightCalls = 0;
+ 	static int actorLightEmpty = 0;
+ 	static int actorLightScaleGlowZero = 0;
+@@ -455,7 +608,7 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
+ 		actorLightEmpty++;
+ 	if (out.ScaleGlow <= 0.0f)
+ 		actorLightScaleGlowZero++;
+-	if ((actorLightCalls % 240) == 0)
++	if ((actorLightCalls % 500000) == 0)
+ 		LogMessage("Actor lights: " + std::to_string(actorLightCalls) + " meshes, " +
+ 			std::to_string(actorLightEmpty) + " with no lights found, " +
+ 			std::to_string(actorLightScaleGlowZero) + " with ScaleGlow 0, last ambient " +
 diff --git a/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.cpp b/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.cpp
 index b5afb5c..4df99e9 100644
 --- a/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.cpp
@@ -7875,12 +8176,13 @@ index 6ca02d5..2d046f4 100644
  	int Height() const { return height; }
 diff --git a/src/SurrealEngine/SurrealEngine/Light/ShapeShadows.cpp b/src/SurrealEngine/SurrealEngine/Light/ShapeShadows.cpp
 new file mode 100644
-index 0000000..45f8fae
+index 0000000..90e8e91
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/Light/ShapeShadows.cpp
-@@ -0,0 +1,311 @@
+@@ -0,0 +1,278 @@
 +#include "Precomp.h"
 +#include "ShapeShadows.h"
++#include "Render/Outline.h"
 +#include "LightActorTree.h"
 +#include "LightSystem.h"
 +#include "LightmapBuilder.h"
@@ -7906,22 +8208,7 @@ index 0000000..45f8fae
 +	void Blur(float* values, int radius)
 +	{
 +		static float temp[S * S];
-+		for (int axis = 0; axis < 2; axis++)
-+		{
-+			const int step = axis == 0 ? 1 : S;
-+			for (int y = 0; y < S; y++)
-+			{
-+				for (int x = 0; x < S; x++)
-+				{
-+					const int along = axis == 0 ? x : y;
-+					float sum = 0.0f;
-+					for (int k = std::max(-radius, -along); k <= std::min(radius, S - 1 - along); k++)
-+						sum += values[y * S + x + k * step];
-+					temp[y * S + x] = sum / (radius * 2 + 1);
-+				}
-+			}
-+			std::copy(temp, temp + S * S, values);
-+		}
++		Outline::Blur(values, temp, S, radius);
 +	}
 +
 +	float Sample(const float* values, float x, float y)
@@ -8019,26 +8306,7 @@ index 0000000..45f8fae
 +			std::swap(x[1], x[2]);
 +			std::swap(y[1], y[2]);
 +		}
-+		const int x0 = std::max((int)std::floor(std::min({ x[0], x[1], x[2] })), 1), x1 = std::min((int)std::ceil(std::max({ x[0], x[1], x[2] })), S - 2);
-+		const int y0 = std::max((int)std::floor(std::min({ y[0], y[1], y[2] })), 1), y1 = std::min((int)std::ceil(std::max({ y[0], y[1], y[2] })), S - 2);
-+		for (int py = y0; py <= y1; py++)
-+		{
-+			for (int px = x0; px <= x1; px++)
-+			{
-+				if (mask.Sharp[py * S + px] > 0.0f)
-+					continue;
-+				const float cx = px + 0.5f, cy = py + 0.5f;
-+				bool inside = true;
-+				for (int e = 0; e < 3 && inside; e++)
-+				{
-+					const int n = (e + 1) % 3;
-+					const float ex = x[n] - x[e], ey = y[n] - y[e];
-+					inside = ex * (cy - y[e]) - ey * (cx - x[e]) >= -0.5f * (std::abs(ex) + std::abs(ey));
-+				}
-+				if (inside)
-+					mask.Sharp[py * S + px] = 1.0f;
-+			}
-+		}
++		Outline::Fill(mask.Sharp, S, x, y);
 +	}
 +	std::copy(mask.Sharp, mask.Sharp + S * S, mask.Soft);
 +	Blur(mask.Sharp, 1);
@@ -9859,10 +10127,39 @@ index 046655b..c628cf8 100644
  
  private:
 diff --git a/src/SurrealEngine/SurrealEngine/Package/IniFile.cpp b/src/SurrealEngine/SurrealEngine/Package/IniFile.cpp
-index 6aab46e..c2db7a5 100644
+index 6aab46e..f773d79 100644
 --- a/src/SurrealEngine/SurrealEngine/Package/IniFile.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Package/IniFile.cpp
-@@ -218,165 +218,15 @@ void IniFile::UpdateFile()
+@@ -1,6 +1,8 @@
+ 
+ #include "Precomp.h"
+ #include "IniFile.h"
++#include "Utils/LaterFile.h"
++#include <map>
+ #include "Utils/File.h"
+ #include "Utils/Convert.h"
+ #include "MurmurHash3/MurmurHash3.h"
+@@ -203,7 +205,19 @@ void IniFile::SaveTo(const std::string& filename)
+ 	}
+ 
+ 	// Overwrite whatever is there
++#if defined(SURREAL_CONSOLE)
++	// Every option and every save writes all settings, most of which are as they were. The rest can go
++	// to the disk while the game runs.
++	static std::map<std::string, std::string> written;
++	std::string& last = written[filename];
++	if (last != ini_text)
++	{
++		last = ini_text;
++		LaterFile::Write(filename, ini_text);
++	}
++#else
+ 	File::write_all_text(filename, ini_text);
++#endif
+ 
+ 	if (filename != ini_file_path)
+ 		ini_file_path = filename;
+@@ -218,165 +232,15 @@ void IniFile::UpdateFile()
  
  void IniFile::UpdateFile(const std::string& filename)
  {
@@ -10529,14 +10826,16 @@ index b8bfdb5..4004616 100644
  		s.resize(len);
  		ReadBytes(s.data(), (int)s.size());
 diff --git a/src/SurrealEngine/SurrealEngine/Package/PackageWriter.cpp b/src/SurrealEngine/SurrealEngine/Package/PackageWriter.cpp
-index 572b5f1..ab0bab2 100644
+index 572b5f1..e8c9491 100644
 --- a/src/SurrealEngine/SurrealEngine/Package/PackageWriter.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Package/PackageWriter.cpp
-@@ -7,6 +7,52 @@
+@@ -7,6 +7,101 @@
  #include "Packages/Core/UObject.h"
  #include "Packages/Core/UClass.h"
  #include "Utils/File.h"
 +#include "Utils/Exception.h"
++#include "Utils/LaterFile.h"
++#include "Utils/Logger.h"
 +#include <algorithm>
 +#include <cstring>
 +#include <vector>
@@ -10548,10 +10847,10 @@ index 572b5f1..ab0bab2 100644
 +	class MemoryFile : public File
 +	{
 +	public:
-+		int64_t size() override { return (int64_t)Data.size(); }
++		int64_t size() override { return (int64_t)Used; }
 +		void read(void* data, size_t size) override
 +		{
-+			if (Pos + size > Data.size())
++			if (Pos + size > Used)
 +				Exception::Throw("Read past the end of a file in memory");
 +			memcpy(data, Data.data() + Pos, size);
 +			Pos += size;
@@ -10561,17 +10860,14 @@ index 572b5f1..ab0bab2 100644
 +			if (size == 0)
 +				return;
 +			if (Pos + size > Data.size())
-+			{
-+				if (Pos + size > Data.capacity())
-+					Data.reserve(std::max(Data.capacity() * 2, Pos + size + 1024 * 1024));
-+				Data.resize(Pos + size);
-+			}
++				Data.resize(std::max(Data.size() * 2, Pos + size + 8 * 1024 * 1024));
 +			memcpy(Data.data() + Pos, data, size);
 +			Pos += size;
++			Used = std::max(Used, Pos);
 +		}
 +		void seek(int64_t offset, SeekPoint origin = SeekPoint::begin) override
 +		{
-+			const int64_t pos = offset + (origin == SeekPoint::current ? (int64_t)Pos : origin == SeekPoint::end ? (int64_t)Data.size() : 0);
++			const int64_t pos = offset + (origin == SeekPoint::current ? (int64_t)Pos : origin == SeekPoint::end ? (int64_t)Used : 0);
 +			if (pos < 0)
 +				Exception::Throw("Seek before the start of a file in memory");
 +			Pos = (size_t)pos;
@@ -10579,13 +10875,72 @@ index 572b5f1..ab0bab2 100644
 +		uint64_t tell() override { return Pos; }
 +
 +		std::vector<uint8_t> Data;
-+		size_t Pos = 0;
++		size_t Pos = 0, Used = 0;
 +	};
++
++	struct Waiting
++	{
++		std::shared_ptr<LaterFile::Ticket> Ticket;
++		std::string From, To;
++		PackageManager* Packages = nullptr;
++	} NextSave;
++
++	void PutInPlace(PackageManager* packages, const std::string& from, const std::string& to)
++	{
++		// Close all package file handles
++		packages->CloseStreams();
++		try
++		{
++			File::rename(to, to + ".old");
++		}
++		catch (...)
++		{
++			// No file to rename?
++		}
++		File::rename(from, to);
++	}
++}
++
++bool PackageWriter::InBackground = false;
++
++bool PackageWriter::FinishSaving(bool wait)
++{
++	if (!NextSave.Ticket)
++		return true;
++	if (!NextSave.Ticket->Done)
++	{
++		if (!wait)
++			return false;
++		LaterFile::Finish();
++	}
++	const Waiting save = std::move(NextSave);
++	NextSave = {};
++	try
++	{
++		if (save.Ticket->Failed)
++			Exception::Throw(save.Ticket->Error);
++		PutInPlace(save.Packages, save.From, save.To);
++	}
++	catch (const std::exception& e)
++	{
++		LogMessage("Could not write " + save.To + ": " + e.what());
++		File::try_delete(save.From);
++	}
++	return true;
 +}
  
  PackageWriter::PackageWriter(Package* package) : Source(package)
  {
-@@ -26,7 +72,8 @@ void PackageWriter::Save(UObject* packageObject, std::string filename)
+@@ -14,6 +109,8 @@ PackageWriter::PackageWriter(Package* package) : Source(package)
+ 
+ void PackageWriter::Save(UObject* packageObject, std::string filename)
+ {
++	FinishSaving(true);
++
+ 	// Everything must be loaded
+ 	Source->LoadAll();
+ 
+@@ -26,7 +123,8 @@ void PackageWriter::Save(UObject* packageObject, std::string filename)
  	{
  		GetNameIndex({}); // Add None as first index to name table
  
@@ -10595,14 +10950,83 @@ index 572b5f1..ab0bab2 100644
  		WriteHeader(stream.get());
  		WriteObjects(packageObject, stream.get());
  		WriteNameTable(stream.get());
-@@ -35,6 +82,7 @@ void PackageWriter::Save(UObject* packageObject, std::string filename)
+@@ -35,20 +133,14 @@ void PackageWriter::Save(UObject* packageObject, std::string filename)
  		stream->Seek(0);
  		WriteHeader(stream.get());
  		stream.reset();
+-
+-		// Close all package file handles
+-		Source->GetPackageManager()->CloseStreams();
+-
+-		try
+-		{
+-			File::rename(filename, filename + ".old");
+-		}
+-		catch (...)
++		memory->Data.resize(memory->Used);
++		if (InBackground && filename != Source->GetPackageFilePath())
+ 		{
+-			// No file to rename?
++			NextSave = { LaterFile::Write(tempFilename, std::move(memory->Data)), tempFilename, filename, Source->GetPackageManager() };
++			return;
+ 		}
+-
+-		File::rename(tempFilename, filename);
 +		File::write_all_bytes(tempFilename, memory->Data.data(), memory->Data.size());
++		PutInPlace(Source->GetPackageManager(), tempFilename, filename);
  
- 		// Close all package file handles
- 		Source->GetPackageManager()->CloseStreams();
+ 		if (filename == Source->GetPackageFilePath()) // To do: should we search all open packages?
+ 		{
+@@ -200,10 +292,14 @@ int PackageWriter::GetObjectReference(UObject* obj)
+ 	if (AllFlags(obj->Flags, ObjectFlags::NotForClient | ObjectFlags::NotForServer))
+ 		return 0;
+ 
++	// Known ones first: their class came along when they were new.
++	auto it = ObjRefHash.find(obj);
++	if (it != ObjRefHash.end())
++		return it->second;
++
+ 	if (obj != obj->Class)
+ 		GetObjectReference(obj->Class);
+-
+-	auto it = ObjRefHash.find(obj);
++	it = ObjRefHash.find(obj);
+ 	if (it != ObjRefHash.end())
+ 		return it->second;
+ 
+diff --git a/src/SurrealEngine/SurrealEngine/Package/PackageWriter.h b/src/SurrealEngine/SurrealEngine/Package/PackageWriter.h
+index 7fb331d..90867a2 100644
+--- a/src/SurrealEngine/SurrealEngine/Package/PackageWriter.h
++++ b/src/SurrealEngine/SurrealEngine/Package/PackageWriter.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include "Package.h"
++#include <unordered_map>
+ 
+ class NameString;
+ class UObject;
+@@ -12,6 +13,11 @@ public:
+ 	PackageWriter(Package* package);
+ 	void Save(UObject* packageObject, std::string filename = {});
+ 
++	// Lets the disk take its time while the game goes on. The old file stays until the new one is
++	// complete, and FinishSaving puts it in its place. False while it is not there yet.
++	static bool InBackground;
++	static bool FinishSaving(bool wait);
++
+ private:
+ 	void WriteHeader(PackageStreamWriter* stream);
+ 	void WriteObjects(UObject* packageObject, PackageStreamWriter* stream);
+@@ -36,7 +42,7 @@ private:
+ 	uint32_t ImportOffset = 0;
+ 
+ 	std::map<NameString, int> NameHash;
+-	std::map<UObject*, int> ObjRefHash;
++	std::unordered_map<UObject*, int> ObjRefHash;
+ 	std::map<NameString, int> PackageReferences;
+ 
+ 	friend class PackageStreamWriter;
 diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UAnyProperty.cpp b/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UAnyProperty.cpp
 index b309835..c1c17d0 100644
 --- a/src/SurrealEngine/SurrealEngine/Packages/Core/Properties/UAnyProperty.cpp
@@ -11039,10 +11463,19 @@ index 929d388..982e2d8 100644
  }
  
 diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/UObject.h b/src/SurrealEngine/SurrealEngine/Packages/Core/UObject.h
-index 4333e1a..15585eb 100644
+index 4333e1a..96e001d 100644
 --- a/src/SurrealEngine/SurrealEngine/Packages/Core/UObject.h
 +++ b/src/SurrealEngine/SurrealEngine/Packages/Core/UObject.h
-@@ -349,7 +349,26 @@ public:
+@@ -1,5 +1,8 @@
+ #pragma once
+ 
++#include <cstddef>
++#include <cstdint>
++
+ #include "Package/ObjectStream.h"
+ #include "Package/PackageStream.h"
+ #include "Math/vec.h"
+@@ -349,7 +352,26 @@ public:
  	std::shared_ptr<Frame> StateFrame;
  
  	template<typename T>
@@ -11070,7 +11503,7 @@ index 4333e1a..15585eb 100644
  
  #ifdef _MSC_VER
  	// MSVC has a non-standard extension that makes this possible
-@@ -357,12 +376,18 @@ public:
+@@ -357,12 +379,18 @@ public:
  	template<> BitfieldBool& Value(PropertyDataOffset offset) = delete; // BitfieldBools must use BoolValue
  #endif
  
@@ -11091,6 +11524,32 @@ index 4333e1a..15585eb 100644
  	}
  
  	template<typename T>
+@@ -382,9 +410,24 @@ public:
+ 	template<typename T>
+ 	static T* TryCast(UObject* obj)
+ 	{
++		if (!obj)
++			return nullptr;
++		// The game asks this about everything in the level many times a frame, and on the console the
++		// language's own answer takes comparing names. It is always the same for objects of one kind, and
++		// the first thing in an object tells its kind.
++		struct Known { const void* Kind = nullptr; ptrdiff_t Offset = 0; };
++		static thread_local Known known[32];
++		const ptrdiff_t isNot = PTRDIFF_MIN;
++		const void* kind = *reinterpret_cast<const void* const*>(obj);
++		Known& answer = known[(((uintptr_t)kind >> 4) ^ ((uintptr_t)kind >> 9)) & 31];
++		if (answer.Kind == kind)
++			return answer.Offset == isNot ? nullptr : reinterpret_cast<T*>(reinterpret_cast<char*>(obj) + answer.Offset);
+ 		try
+ 		{
+-			return dynamic_cast<T*>(obj);
++			T* target = dynamic_cast<T*>(obj);
++			answer.Kind = kind;
++			answer.Offset = target ? reinterpret_cast<char*>(target) - reinterpret_cast<char*>(obj) : isNot;
++			return target;
+ 		}
+ 		catch (const std::exception& e)
+ 		{
 diff --git a/src/SurrealEngine/SurrealEngine/Packages/Core/UState.h b/src/SurrealEngine/SurrealEngine/Packages/Core/UState.h
 index e0615c5..5549838 100644
 --- a/src/SurrealEngine/SurrealEngine/Packages/Core/UState.h
@@ -12222,7 +12681,7 @@ index 48026a4..aec1b67 100644
  
  		Acceleration() = normalize(delta) * AccelRate();
 diff --git a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.cpp b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.cpp
-index 1a3bcbb..053e955 100644
+index 1a3bcbb..b024aeb 100644
 --- a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.cpp
 @@ -1,11 +1,16 @@
@@ -12386,8 +12845,21 @@ index 1a3bcbb..053e955 100644
  
  		if (engine->LaunchInfo.ue1Version >= 400)
  		{
-@@ -122,6 +214,9 @@ bool UActor::Destroy()
+@@ -120,8 +212,22 @@ bool UActor::Destroy()
+ 	if (bDeleteMe())
+ 		return true;
  
++	// The state it is in ends as well, and hears of it while everything is still in place. That is where
++	// used up items take back what they did: jump boots, amplifiers, invisibility and the like.
++	if (!Leaving && StateFrame && StateFrame->GetFunc() && IsEventEnabled(EventName::EndState))
++	{
++		Leaving = true;
++		CallEvent(this, EventName::EndState);
++		Leaving = false;
++		if (bDeleteMe())
++			return true;
++	}
++
  	bDeleteMe() = true;
  
 +	if (UProjectile* projectile = UObject::TryCast<UProjectile>(this))
@@ -12396,7 +12868,7 @@ index 1a3bcbb..053e955 100644
  	//GotoState({}, {}); // What should happen to function calls after Destroy() has been called? Razor2 calls SetRoll afterwards!
  	SetBase(nullptr, true);
  
-@@ -134,6 +229,9 @@ bool UActor::Destroy()
+@@ -134,6 +240,9 @@ bool UActor::Destroy()
  
  	CallEvent(this, EventName::Destroyed);
  
@@ -12406,7 +12878,7 @@ index 1a3bcbb..053e955 100644
  	if (engine->LaunchInfo.IsUnrealTournament_469())
  	{
  		for (const auto actor : Touching_UT469())
-@@ -222,6 +320,62 @@ void UActor::Tick(float elapsed)
+@@ -222,6 +331,62 @@ void UActor::Tick(float elapsed)
  			CallEvent(this, EventName::Timer);
  		}
  	}
@@ -12470,7 +12942,7 @@ index 1a3bcbb..053e955 100644
  
  bool UActor::Move(const vec3& delta)
 diff --git a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h
-index e214ff8..ed1a11a 100644
+index e214ff8..a200ba7 100644
 --- a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h
 +++ b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.h
 @@ -7,6 +7,7 @@ class UActor;
@@ -12481,7 +12953,7 @@ index e214ff8..ed1a11a 100644
  class UInventory;
  class UPrimitive;
  class UMesh;
-@@ -379,6 +380,27 @@ class UActor : public UObject
+@@ -379,6 +380,28 @@ class UActor : public UObject
  public:
  	using UObject::UObject;
  
@@ -12495,6 +12967,7 @@ index e214ff8..ed1a11a 100644
 +	// swapping each other's items for ever.
 +	bool SwapIsFinal = false;
 +	// Came into the level while it was played, rather than being placed in it by its maker
++	bool Leaving = false;		// its state is being ended because it is going to be destroyed
 +	bool SpawnedInPlay = false;
 +
 +	// 227: SetTimer can also call another function than Timer, next to it
@@ -12509,7 +12982,7 @@ index e214ff8..ed1a11a 100644
  	UActor* Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std::optional<NameString> SpawnTag, std::optional<vec3> SpawnLocation, std::optional<Rotator> SpawnRotation);
  	bool Destroy();
  	void InitBase();
-@@ -399,6 +421,7 @@ public:
+@@ -399,6 +422,7 @@ public:
  	void TickAnimation(float elapsed);
  	void TickBlendAnimation(float elapsed);
  
@@ -12517,7 +12990,7 @@ index e214ff8..ed1a11a 100644
  	void TickPhysics(float elapsed);
  	void TickWalking(float elapsed);
  	void TickFalling(float elapsed);
-@@ -429,6 +452,7 @@ public:
+@@ -429,6 +453,7 @@ public:
  	// Steps onto the ground if able, if not (would be falling) retuns false without moving
  	bool TryStepToGround(vec3 stepDownDelta);
  
@@ -12525,7 +12998,7 @@ index e214ff8..ed1a11a 100644
  	bool ShouldAbortJumping(UPawn* pawn, vec3 oldPosition, vec3 stepDownDelta);
  	// Recovers Velocity from actual displacement over the tick, unless bJustTeleported was set (which
  	// makes the displacement meaningless as a velocity source).
-@@ -464,6 +488,8 @@ public:
+@@ -464,6 +489,8 @@ public:
  	bool IsOverlapping(UActor* other);
  
  	void Touch(UActor* actor);
@@ -12534,7 +13007,7 @@ index e214ff8..ed1a11a 100644
  	void UnTouch(UActor* actor);
  	void CheckPendingTouch();
  
-@@ -575,8 +601,19 @@ public:
+@@ -575,8 +602,19 @@ public:
  	struct
  	{
  		bool NeedsUpdate = true;
@@ -14018,9 +14491,18 @@ index 11f3ef2..cbb9f1c 100644
  
  	float viewport_x = 0.0f;
 diff --git a/src/SurrealEngine/SurrealEngine/Render/BspClipper.h b/src/SurrealEngine/SurrealEngine/Render/BspClipper.h
-index 84bfb77..4c79983 100644
+index 84bfb77..9b76f55 100644
 --- a/src/SurrealEngine/SurrealEngine/Render/BspClipper.h
 +++ b/src/SurrealEngine/SurrealEngine/Render/BspClipper.h
+@@ -15,7 +15,7 @@ public:
+ class PortalSpan
+ {
+ public:
+-	int64_t y;
++	int32_t y;
+ 	int16_t x0;
+ 	int16_t x1;
+ };
 @@ -26,10 +26,12 @@ public:
  	BspClipper();
  	~BspClipper();
@@ -14653,6 +15135,91 @@ index 0000000..cf0d80d
 +	static void ProjectileGone(UProjectile* projectile);
 +	static void Draw(VisibleFrame* frame, BspNode* node);
 +};
+diff --git a/src/SurrealEngine/SurrealEngine/Render/Outline.h b/src/SurrealEngine/SurrealEngine/Render/Outline.h
+new file mode 100644
+index 0000000..df9ba51
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/Render/Outline.h
+@@ -0,0 +1,79 @@
++#pragma once
++
++#include <algorithm>
++#include <cmath>
++
++// Small pictures of what stands in the light, for shadows. Square, one number for each dot.
++namespace Outline
++{
++	// Fills a triangle that goes round to the left. Row by row, as asking every dot around it took
++	// most of the time that shadows need. Half a dot of slack, so thin limbs do not break up.
++	inline void Fill(float* map, int size, const float* x, const float* y)
++	{
++		const int y0 = std::max((int)std::floor(std::min({ y[0], y[1], y[2] })), 1), y1 = std::min((int)std::ceil(std::max({ y[0], y[1], y[2] })), size - 2);
++		const float low = std::max(std::floor(std::min({ x[0], x[1], x[2] })), 1.0f), high = std::min(std::ceil(std::max({ x[0], x[1], x[2] })), size - 2.0f);
++		if (!(low <= high))
++			return;
++		float ex[3], ey[3], slack[3];
++		for (int e = 0; e < 3; e++)
++		{
++			const int n = (e + 1) % 3;
++			ex[e] = x[n] - x[e];
++			ey[e] = y[n] - y[e];
++			slack[e] = 0.5f * (std::abs(ex[e]) + std::abs(ey[e]));
++		}
++		for (int py = y0; py <= y1; py++)
++		{
++			// Each side leaves a part of the row: ex * (cy - y) - ey * (cx - x) >= -slack
++			float from = low, to = high;
++			for (int e = 0; e < 3; e++)
++			{
++				const float left = ex[e] * (py + 0.5f - y[e]) + ey[e] * (x[e] - 0.5f) + slack[e];
++				if (ey[e] > 0.00001f)
++					to = std::min(to, left / ey[e]);
++				else if (ey[e] < -0.00001f)
++					from = std::max(from, left / ey[e]);
++				else if (left < 0.0f)
++					to = from - 1.0f;
++			}
++			if (from > to)
++				continue;
++			float* row = map + py * size;
++			for (int px = (int)std::ceil(from), last = (int)std::floor(to); px <= last; px++)
++				row[px] = 1.0f;
++		}
++	}
++
++	// The mean of what is around each dot, first along the rows, then along the columns
++	inline void Blur(float* map, float* temp, int size, int radius)
++	{
++		const float part = 1.0f / (radius * 2 + 1);
++		for (int y = 0; y < size; y++)
++		{
++			const float* in = map + y * size;
++			float* out = temp + y * size;
++			float sum = 0.0f;
++			for (int x = 0; x < radius; x++)
++				sum += in[x];
++			for (int x = 0; x < size; x++)
++			{
++				if (x + radius < size) sum += in[x + radius];
++				if (x - radius > 0) sum -= in[x - radius - 1];
++				out[x] = sum * part;
++			}
++		}
++		for (int y = 0; y < size; y++)
++		{
++			float* out = map + y * size;
++			std::fill(out, out + size, 0.0f);
++			for (int k = std::max(y - radius, 0); k <= std::min(y + radius, size - 1); k++)
++			{
++				const float* in = temp + k * size;
++				for (int x = 0; x < size; x++)
++					out[x] += in[x];
++			}
++			for (int x = 0; x < size; x++)
++				out[x] = std::max(out[x] * part, 0.0f);
++		}
++	}
++}
 diff --git a/src/SurrealEngine/SurrealEngine/Render/Particles.cpp b/src/SurrealEngine/SurrealEngine/Render/Particles.cpp
 new file mode 100644
 index 0000000..600e715
@@ -16534,6 +17101,19 @@ index 1a3323e..ea4f559 100644
  	UActor* viewportActor = engine->viewport->Actor();
  	bool isOwnedByViewport = actor->IsOwnedBy(viewportActor);
  
+diff --git a/src/SurrealEngine/SurrealEngine/Render/VisibleBrush.cpp b/src/SurrealEngine/SurrealEngine/Render/VisibleBrush.cpp
+index f337584..98a16ba 100644
+--- a/src/SurrealEngine/SurrealEngine/Render/VisibleBrush.cpp
++++ b/src/SurrealEngine/SurrealEngine/Render/VisibleBrush.cpp
+@@ -153,7 +153,7 @@ bool VisibleBrush::DrawBrushPoly(VisibleFrame* frame, UModel* model, const Poly&
+ 		moverPolyCount++;
+ 		if (numLights == 0)
+ 			moverDarkCount++;
+-		if ((moverPolyCount % 240) == 0)
++		if ((moverPolyCount % 500000) == 0)
+ 			LogMessage("Mover polys: " + std::to_string(moverPolyCount) + " drawn, " +
+ 				std::to_string(moverDarkCount) + " with no lights");
+ 
 diff --git a/src/SurrealEngine/SurrealEngine/Render/VisibleCorona.cpp b/src/SurrealEngine/SurrealEngine/Render/VisibleCorona.cpp
 index e4ee00a..c1fb2c4 100644
 --- a/src/SurrealEngine/SurrealEngine/Render/VisibleCorona.cpp
@@ -16550,12 +17130,14 @@ index e4ee00a..c1fb2c4 100644
  
  			if (engine->LaunchInfo.IsDeusEx())
 diff --git a/src/SurrealEngine/SurrealEngine/Render/VisibleFrame.cpp b/src/SurrealEngine/SurrealEngine/Render/VisibleFrame.cpp
-index 5c7a915..bb9189c 100644
+index 5c7a915..f7682d7 100644
 --- a/src/SurrealEngine/SurrealEngine/Render/VisibleFrame.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Render/VisibleFrame.cpp
-@@ -2,6 +2,11 @@
+@@ -1,7 +1,13 @@
+ 
  #include "Precomp.h"
  #include "VisibleFrame.h"
++#include <climits>
  #include "VisibleCorona.h"
 +#include "VisibleShadow.h"
 +#include "Light/ShapeShadows.h"
@@ -16565,7 +17147,7 @@ index 5c7a915..bb9189c 100644
  #include "RenderSubsystem.h"
  #include "RenderDevice/RenderDevice.h"
  #include "Packages/Engine/UViewport.h"
-@@ -9,6 +14,7 @@
+@@ -9,6 +15,7 @@
  #include "Packages/Engine/Actors/Info/UWarpZoneInfo.h"
  #include "Packages/Engine/Actors/Info/USkyZoneInfo.h"
  #include "Packages/Engine/Actors/Info/ULevelInfo.h"
@@ -16573,7 +17155,7 @@ index 5c7a915..bb9189c 100644
  #include "Packages/Extension/Windows/TabGroup/URootWindow.h"
  
  void VisibleFrame::Process(const vec3& location, const mat4& worldToView, const Coords& viewRotation, bool mirrorFlag, int portalDepth, const Array<PortalSpan>& portalSpans, const vec4& portalPlane)
-@@ -20,12 +26,12 @@ void VisibleFrame::Process(const vec3& location, const mat4& worldToView, const
+@@ -20,12 +27,12 @@ void VisibleFrame::Process(const vec3& location, const mat4& worldToView, const
  	MirrorFlag = mirrorFlag;
  	PortalDepth = portalDepth;
  
@@ -16588,7 +17170,7 @@ index 5c7a915..bb9189c 100644
  
  	ViewLocation = vec4(location, 1.0f);
  	ViewZone = FindZoneAt(location);
-@@ -41,7 +47,7 @@ void VisibleFrame::Process(const vec3& location, const mat4& worldToView, const
+@@ -41,7 +48,7 @@ void VisibleFrame::Process(const vec3& location, const mat4& worldToView, const
  	ProcessNode(&engine->Level->Model->Nodes[0]);
  }
  
@@ -16597,7 +17179,7 @@ index 5c7a915..bb9189c 100644
  {
  	Frame.XB = engine->viewport->ViewportX();
  	Frame.YB = engine->viewport->ViewportY();
-@@ -98,6 +104,11 @@ void VisibleFrame::SetupSceneFrame(const mat4& worldToView)
+@@ -98,6 +105,11 @@ void VisibleFrame::SetupSceneFrame(const mat4& worldToView)
  	float RFX2 = 2.0f * RProjZ / Frame.FX;
  	float RFY2 = 2.0f * RProjZ * Aspect / Frame.FY;
  	Frame.Projection = mat4::frustum(-RProjZ, RProjZ, -Aspect * RProjZ, Aspect * RProjZ, 1.0f, 32768.0f, handedness::left, clipzrange::zero_positive_w);
@@ -16609,7 +17191,7 @@ index 5c7a915..bb9189c 100644
  }
  
  void VisibleFrame::ProcessNode(BspNode* node)
-@@ -269,7 +280,7 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
+@@ -269,7 +281,7 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
  			Array<PortalSpan> spans = Clipper.CheckPortal(points, numverts);
  			if (!spans.empty())
  			{
@@ -16618,7 +17200,7 @@ index 5c7a915..bb9189c 100644
  				{
  					if (!p.WarpZone && !p.SkyZone) // To do: how do we best merge mirrors using the same plane?
  					{
-@@ -277,7 +288,7 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
+@@ -277,7 +289,7 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
  						p.Spans.insert(p.Spans.end(), spans.begin(), spans.end());
  						return;
  					}
@@ -16627,7 +17209,7 @@ index 5c7a915..bb9189c 100644
  
  				VisiblePortal portal;
  				portal.Nodes.push_back(info);
-@@ -350,8 +361,12 @@ void VisibleFrame::Draw()
+@@ -350,8 +362,12 @@ void VisibleFrame::Draw()
  	DrawPortals();
  	DrawOpaqueNodes();
  	DrawOpaqueActors();
@@ -16640,7 +17222,7 @@ index 5c7a915..bb9189c 100644
  	// DrawPortalClipSpans(); // For debugging where portals got clipped
  }
  
-@@ -409,8 +424,131 @@ void VisibleFrame::DrawOpaqueNodes()
+@@ -409,8 +425,131 @@ void VisibleFrame::DrawOpaqueNodes()
  void VisibleFrame::DrawOpaqueActors()
  {
  	Device->SetSceneNode(&Frame);
@@ -16772,7 +17354,62 @@ index 5c7a915..bb9189c 100644
  }
  
  void VisibleFrame::DrawTranslucent()
-@@ -444,9 +582,31 @@ void VisibleFrame::DrawPortals()
+@@ -420,6 +559,45 @@ void VisibleFrame::DrawTranslucent()
+ 		translucent.Draw(this);
+ }
+ 
++// Row by row, and from left to right in each. A sky takes thousands of them, and there are only so
++// many rows, so they are counted into their places.
++static void SortSpans(Array<PortalSpan>& spans)
++{
++	const auto before = [](const PortalSpan& a, const PortalSpan& b) { return a.y != b.y ? a.y < b.y : a.x0 < b.x0; };
++	int first = INT_MAX, last = INT_MIN;
++	for (const PortalSpan& span : spans)
++	{
++		first = std::min(first, (int)span.y);
++		last = std::max(last, (int)span.y);
++	}
++	if (spans.size() < 64 || last - first > 20000)
++	{
++		std::sort(spans.begin(), spans.end(), before);
++		return;
++	}
++	static std::vector<uint32_t> starts;
++	static std::vector<PortalSpan> sorted;
++	starts.assign((size_t)(last - first) + 2, 0);
++	for (const PortalSpan& span : spans)
++		starts[(size_t)(span.y - first) + 1]++;
++	for (size_t i = 1; i < starts.size(); i++)
++		starts[i] += starts[i - 1];
++	sorted.assign(spans.begin(), spans.end());
++	for (const PortalSpan& span : sorted)
++		spans[starts[(size_t)(span.y - first)]++] = span;
++	// Most rows only have a few, and often in the right order.
++	for (size_t from = 0; from < sorted.size();)
++	{
++		size_t to = from + 1;
++		bool ordered = true;
++		for (; to < sorted.size() && spans[to].y == spans[from].y; to++)
++			ordered = ordered && spans[to - 1].x0 <= spans[to].x0;
++		if (!ordered)
++			std::sort(spans.begin() + from, spans.begin() + to, before);
++		from = to;
++	}
++}
++
+ void VisibleFrame::DrawPortals()
+ {
+ 	Device->SetSceneNode(&Frame);
+@@ -433,7 +611,7 @@ void VisibleFrame::DrawPortals()
+ 		portal.DrawStencil(this, StencilPolygonType::DepthClear);
+ 
+ 		// BspClipper requires the visible spans list to be sorted
+-		std::sort(portal.Spans.begin(), portal.Spans.end(), [](const PortalSpan& a, const PortalSpan& b) { return a.y != b.y ? a.y < b.y : a.x0 < b.x0; });
++		SortSpans(portal.Spans);
+ 
+ 		if (portal.SkyZone)
+ 		{
+@@ -444,9 +622,31 @@ void VisibleFrame::DrawPortals()
  				Coords::Location(portal.SkyZone->Location()).ToMatrix();
  
  			VisibleFrame skyframe;
@@ -16804,7 +17441,7 @@ index 5c7a915..bb9189c 100644
  		}
  		else if (portal.WarpZone)
  		{
-@@ -475,13 +635,18 @@ void VisibleFrame::DrawPortals()
+@@ -475,13 +675,18 @@ void VisibleFrame::DrawPortals()
  			UModel* model = engine->Level->Model;
  			const BspSurface& surface = model->Surfaces[portal.Nodes.front().Node->Surf];
  			vec3 v = model->Points[surface.pBase];
@@ -16858,7 +17495,7 @@ index 0b5e36b..9c8d813 100644
  	void DrawPortals();
  	void DrawPortalClipSpans();
 diff --git a/src/SurrealEngine/SurrealEngine/Render/VisibleMesh.cpp b/src/SurrealEngine/SurrealEngine/Render/VisibleMesh.cpp
-index 47b4c1f..42c9390 100644
+index 47b4c1f..4237230 100644
 --- a/src/SurrealEngine/SurrealEngine/Render/VisibleMesh.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Render/VisibleMesh.cpp
 @@ -11,6 +11,8 @@
@@ -16870,7 +17507,7 @@ index 47b4c1f..42c9390 100644
  #include "Packages/Engine/Resources/Level/UModel.h"
  
  static void SetActorPackLighting(VisibleFrame* frame, const VertexLight& vertexLight)
-@@ -25,6 +27,9 @@ static void SetActorPackLighting(VisibleFrame* frame, const VertexLight& vertexL
+@@ -25,15 +27,34 @@ static void SetActorPackLighting(VisibleFrame* frame, const VertexLight& vertexL
  		invRadiusSquared[i] = vertexLight.Lights[i].InvRadiusSquared;
  	}
  
@@ -16880,7 +17517,21 @@ index 47b4c1f..42c9390 100644
  	frame->Device->SetPackLighting(vertexLight.AmbientColor, vertexLight.ScaleGlow, locations, colors, invRadiusSquared, vertexLight.NumLights);
  }
  
-@@ -34,6 +39,10 @@ bool VisibleMesh::DrawMesh(VisibleFrame* frame, UActor* actor, bool wireframe, b
++// One mesh, one set of lights
++struct MeshLights
++{
++	MeshLights(VisibleFrame* frame, const VertexLight& vertexLight) : Device(frame->Device)
++	{
++		SetActorPackLighting(frame, vertexLight);
++		Device->HoldPackLighting(true);
++	}
++	~MeshLights() { Device->HoldPackLighting(false); }
++	RenderDevice* Device;
++};
++
+ bool VisibleMesh::DrawMesh(VisibleFrame* frame, UActor* actor, bool wireframe, bool translucentPass)
+ {
+ 	UMesh* mesh = actor->Mesh();
  	if (!mesh)
  		return false;
  
@@ -16891,7 +17542,7 @@ index 47b4c1f..42c9390 100644
  	engine->render->Stats.Actors++;
  	engine->Level->Light.UpdateLightList(actor);
  
-@@ -69,7 +78,7 @@ bool VisibleMesh::DrawMesh(VisibleFrame* frame, UActor* actor, bool wireframe, b
+@@ -69,7 +90,7 @@ bool VisibleMesh::DrawMesh(VisibleFrame* frame, UActor* actor, bool wireframe, b
  
  			// Place the weapon in this coordinate space:
  			mat4 weaponMeshToWorld = attachment.ToMatrix() * mat4::scale(weapon->ThirdPersonScale()) * weaponMesh->meshToObject;
@@ -16900,16 +17551,18 @@ index 47b4c1f..42c9390 100644
  			needsTranslucentPass = DrawMeshAtLocation(frame, weapon, actor, weaponMesh, weaponMeshToWorld, weaponNormalToWorld, weapon->ThirdPersonScale(), translucentPass) || needsTranslucentPass;
  		}
  	}
-@@ -161,7 +170,7 @@ bool VisibleMesh::DrawMesh(VisibleFrame* frame, UActor* actor, UActor* lightLoca
+@@ -161,7 +182,9 @@ bool VisibleMesh::DrawMesh(VisibleFrame* frame, UActor* actor, UActor* lightLoca
  	UZoneInfo* zoneActor = engine->GetZoneActor(actor->Region().ZoneNumber);
  
  	VertexLight vertexLight;
 -	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor, vec4((ObjectToWorld * (mesh->BoundingSphere.xyz(), 1.0f)).xyz(), mesh->BoundingSphere.z * scale));
 +	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor, vec4((ObjectToWorld * vec4(mesh->BoundingSphere.xyz(), 1.0f)).xyz(), mesh->BoundingSphere.w * scale));
++	const MeshLights lights(frame, vertexLight);
++	const bool litLater = frame->Device->LightsMeshes();
  
  	GouraudVertex vertices[3];
  	for (const MeshTri& tri : mesh->Tris)
-@@ -191,8 +200,8 @@ bool VisibleMesh::DrawMesh(VisibleFrame* frame, UActor* actor, UActor* lightLoca
+@@ -191,8 +214,8 @@ bool VisibleMesh::DrawMesh(VisibleFrame* frame, UActor* actor, UActor* lightLoca
  		TextureInfo texinfo;
  		engine->render->UpdateTextureInfo(texinfo, tex);
  
@@ -16920,24 +17573,36 @@ index 47b4c1f..42c9390 100644
  
  		vec3 normals[3];
  		for (int i = 0; i < 3; i++)
-@@ -247,6 +256,7 @@ bool VisibleMesh::DrawMesh(VisibleFrame* frame, UActor* actor, UActor* lightLoca
+@@ -240,14 +263,15 @@ bool VisibleMesh::DrawMesh(VisibleFrame* frame, UActor* actor, UActor* lightLoca
+ 
+ 		for (int i = 0; i < 3; i++)
+ 		{
+-			vertices[i].Light = vertexLight.GetVertexLight(vertices[i].Point, normals[i], !!(renderflags & PF_Unlit), !!(renderflags & PF_TwoSided));
++			if (!litLater || (renderflags & PF_Unlit))
++				vertices[i].Light = vertexLight.GetVertexLight(vertices[i].Point, normals[i], !!(renderflags & PF_Unlit), !!(renderflags & PF_TwoSided));
+ 			vertices[i].Normal = normals[i];
+ 			vertices[i].Fog = vertexLight.GetVertexFog(vertices[i].Point);
+ 		}
  
  		renderflags |= PF_RenderFog;
  
+-		SetActorPackLighting(frame, vertexLight);
 +		VisibleShadow::AddTriangle(vertices[0].Point, vertices[1].Point, vertices[2].Point);
- 		SetActorPackLighting(frame, vertexLight);
  		frame->Device->DrawGouraudPolygon(texinfo, vertices, 3, renderflags);
  	}
-@@ -470,7 +480,7 @@ bool VisibleMesh::DrawLodMeshFace(VisibleFrame* frame, UActor* actor, UActor* li
+ 	return needTranslucentPass;
+@@ -470,7 +494,9 @@ bool VisibleMesh::DrawLodMeshFace(VisibleFrame* frame, UActor* actor, UActor* li
  	UZoneInfo* zoneActor = engine->GetZoneActor(actor->Region().ZoneNumber);
  
  	VertexLight vertexLight;
 -	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor, vec4((ObjectToWorld * (mesh->BoundingSphere.xyz(), 1.0f)).xyz(), mesh->BoundingSphere.z * scale));
 +	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor, vec4((ObjectToWorld * vec4(mesh->BoundingSphere.xyz(), 1.0f)).xyz(), mesh->BoundingSphere.w * scale));
++	const MeshLights lights(frame, vertexLight);
++	const bool litLater = frame->Device->LightsMeshes();
  
  	bool needTranslucentPass = false;
  
-@@ -509,8 +519,8 @@ bool VisibleMesh::DrawLodMeshFace(VisibleFrame* frame, UActor* actor, UActor* li
+@@ -509,8 +535,8 @@ bool VisibleMesh::DrawLodMeshFace(VisibleFrame* frame, UActor* actor, UActor* li
  		TextureInfo texinfo;
  		engine->render->UpdateTextureInfo(texinfo, tex);
  
@@ -16948,24 +17613,36 @@ index 47b4c1f..42c9390 100644
  
  		vec3 normals[3];
  		for (int i = 0; i < 3; i++)
-@@ -568,6 +578,7 @@ bool VisibleMesh::DrawLodMeshFace(VisibleFrame* frame, UActor* actor, UActor* li
+@@ -561,14 +587,15 @@ bool VisibleMesh::DrawLodMeshFace(VisibleFrame* frame, UActor* actor, UActor* li
+ 
+ 		for (int i = 0; i < 3; i++)
+ 		{
+-			vertices[i].Light = vertexLight.GetVertexLight(vertices[i].Point, normals[i], !!(renderflags & PF_Unlit), !!(renderflags & PF_TwoSided));
++			if (!litLater || (renderflags & PF_Unlit))
++				vertices[i].Light = vertexLight.GetVertexLight(vertices[i].Point, normals[i], !!(renderflags & PF_Unlit), !!(renderflags & PF_TwoSided));
+ 			vertices[i].Normal = normals[i];
+ 			vertices[i].Fog = vertexLight.GetVertexFog(vertices[i].Point);
+ 		}
  
  		renderflags |= PF_RenderFog;
  
+-		SetActorPackLighting(frame, vertexLight);
 +		VisibleShadow::AddTriangle(vertices[0].Point, vertices[1].Point, vertices[2].Point);
- 		SetActorPackLighting(frame, vertexLight);
  		frame->Device->DrawGouraudPolygon(texinfo, vertices, 3, renderflags);
  	}
-@@ -700,7 +711,7 @@ bool VisibleMesh::DrawMeshDX(VisibleFrame* frame, UActor* actor, UActor* lightLo
+ 
+@@ -700,7 +727,9 @@ bool VisibleMesh::DrawMeshDX(VisibleFrame* frame, UActor* actor, UActor* lightLo
  	UZoneInfo* zoneActor = engine->GetZoneActor(actor->Region().ZoneNumber);
  
  	VertexLight vertexLight;
 -	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor, vec4((ObjectToWorld * (mesh->BoundingSphere.xyz(), 1.0f)).xyz(), mesh->BoundingSphere.z * scale));
 +	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor, vec4((ObjectToWorld * vec4(mesh->BoundingSphere.xyz(), 1.0f)).xyz(), mesh->BoundingSphere.w * scale));
++	const MeshLights lights(frame, vertexLight);
++	const bool litLater = frame->Device->LightsMeshes();
  
  	GouraudVertex vertices[3];
  	for (const MeshTri& tri : mesh->Tris)
-@@ -730,8 +741,8 @@ bool VisibleMesh::DrawMeshDX(VisibleFrame* frame, UActor* actor, UActor* lightLo
+@@ -730,8 +759,8 @@ bool VisibleMesh::DrawMeshDX(VisibleFrame* frame, UActor* actor, UActor* lightLo
  		TextureInfo texinfo;
  		engine->render->UpdateTextureInfo(texinfo, tex);
  
@@ -16976,24 +17653,36 @@ index 47b4c1f..42c9390 100644
  
  		vec3 normals[3];
  		for (int i = 0; i < 3; i++)
-@@ -809,6 +820,7 @@ bool VisibleMesh::DrawMeshDX(VisibleFrame* frame, UActor* actor, UActor* lightLo
+@@ -802,14 +831,15 @@ bool VisibleMesh::DrawMeshDX(VisibleFrame* frame, UActor* actor, UActor* lightLo
+ 
+ 		for (int i = 0; i < 3; i++)
+ 		{
+-			vertices[i].Light = vertexLight.GetVertexLight(vertices[i].Point, normals[i], !!(renderflags & PF_Unlit), !!(renderflags & PF_TwoSided));
++			if (!litLater || (renderflags & PF_Unlit))
++				vertices[i].Light = vertexLight.GetVertexLight(vertices[i].Point, normals[i], !!(renderflags & PF_Unlit), !!(renderflags & PF_TwoSided));
+ 			vertices[i].Normal = normals[i];
+ 			vertices[i].Fog = vertexLight.GetVertexFog(vertices[i].Point);
+ 		}
  
  		renderflags |= PF_RenderFog;
  
+-		SetActorPackLighting(frame, vertexLight);
 +		VisibleShadow::AddTriangle(vertices[0].Point, vertices[1].Point, vertices[2].Point);
- 		SetActorPackLighting(frame, vertexLight);
  		frame->Device->DrawGouraudPolygon(texinfo, vertices, 3, renderflags);
  	}
-@@ -945,7 +957,7 @@ bool VisibleMesh::DrawLodMeshFaceDX(VisibleFrame* frame, UActor* actor, UActor*
+ 	return needTranslucentPass;
+@@ -945,7 +975,9 @@ bool VisibleMesh::DrawLodMeshFaceDX(VisibleFrame* frame, UActor* actor, UActor*
  	UZoneInfo* zoneActor = engine->GetZoneActor(actor->Region().ZoneNumber);
  
  	VertexLight vertexLight;
 -	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor, vec4((ObjectToWorld * (mesh->BoundingSphere.xyz(), 1.0f)).xyz(), mesh->BoundingSphere.z * scale));
 +	lightsys->InitVertexLight(vertexLight, lightLocationActor, zoneActor, vec4((ObjectToWorld * vec4(mesh->BoundingSphere.xyz(), 1.0f)).xyz(), mesh->BoundingSphere.w * scale));
++	const MeshLights lights(frame, vertexLight);
++	const bool litLater = frame->Device->LightsMeshes();
  
  	bool needTranslucentPass = false;
  
-@@ -984,8 +996,8 @@ bool VisibleMesh::DrawLodMeshFaceDX(VisibleFrame* frame, UActor* actor, UActor*
+@@ -984,8 +1016,8 @@ bool VisibleMesh::DrawLodMeshFaceDX(VisibleFrame* frame, UActor* actor, UActor*
  		TextureInfo texinfo;
  		engine->render->UpdateTextureInfo(texinfo, tex);
  
@@ -17004,14 +17693,24 @@ index 47b4c1f..42c9390 100644
  
  		vec3 normals[3];
  		for (int i = 0; i < 3; i++)
-@@ -1082,6 +1094,7 @@ bool VisibleMesh::DrawLodMeshFaceDX(VisibleFrame* frame, UActor* actor, UActor*
+@@ -1075,14 +1107,15 @@ bool VisibleMesh::DrawLodMeshFaceDX(VisibleFrame* frame, UActor* actor, UActor*
+ 
+ 		for (int i = 0; i < 3; i++)
+ 		{
+-			vertices[i].Light = vertexLight.GetVertexLight(vertices[i].Point, normals[i], !!(renderflags & PF_Unlit), !!(renderflags & PF_TwoSided));
++			if (!litLater || (renderflags & PF_Unlit))
++				vertices[i].Light = vertexLight.GetVertexLight(vertices[i].Point, normals[i], !!(renderflags & PF_Unlit), !!(renderflags & PF_TwoSided));
+ 			vertices[i].Normal = normals[i];
+ 			vertices[i].Fog = vertexLight.GetVertexFog(vertices[i].Point);
+ 		}
  
  		renderflags |= PF_RenderFog;
  
+-		SetActorPackLighting(frame, vertexLight);
 +		VisibleShadow::AddTriangle(vertices[0].Point, vertices[1].Point, vertices[2].Point);
- 		SetActorPackLighting(frame, vertexLight);
  		frame->Device->DrawGouraudPolygon(texinfo, vertices, 3, renderflags);
  	}
+ 
 diff --git a/src/SurrealEngine/SurrealEngine/Render/VisibleNode.cpp b/src/SurrealEngine/SurrealEngine/Render/VisibleNode.cpp
 index 6966498..c2dcf94 100644
 --- a/src/SurrealEngine/SurrealEngine/Render/VisibleNode.cpp
@@ -17177,13 +17876,14 @@ index 7602c77..aa7ade9 100644
  	bool Front = false;
 diff --git a/src/SurrealEngine/SurrealEngine/Render/VisibleShadow.cpp b/src/SurrealEngine/SurrealEngine/Render/VisibleShadow.cpp
 new file mode 100644
-index 0000000..6a3604c
+index 0000000..e665ed1
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/Render/VisibleShadow.cpp
-@@ -0,0 +1,392 @@
+@@ -0,0 +1,356 @@
 +
 +#include "Precomp.h"
 +#include "VisibleShadow.h"
++#include "Outline.h"
 +#include "VisibleFrame.h"
 +#include "RenderDevice/RenderDevice.h"
 +#include "Collision/TopLevel/CollisionSystem.h"
@@ -17305,50 +18005,13 @@ index 0000000..6a3604c
 +				std::swap(x[1], x[2]);
 +				std::swap(y[1], y[2]);
 +			}
-+			const int x0 = std::max((int)std::floor(std::min({ x[0], x[1], x[2] })), 1);
-+			const int x1 = std::min((int)std::ceil(std::max({ x[0], x[1], x[2] })), (int)MapSize - 2);
-+			const int y0 = std::max((int)std::floor(std::min({ y[0], y[1], y[2] })), 1);
-+			const int y1 = std::min((int)std::ceil(std::max({ y[0], y[1], y[2] })), (int)MapSize - 2);
-+			for (int py = y0; py <= y1; py++)
-+			{
-+				for (int px = x0; px <= x1; px++)
-+				{
-+					const float cx = px + 0.5f, cy = py + 0.5f;
-+					bool inside = true;
-+					for (int e = 0; e < 3 && inside; e++)
-+					{
-+						const int n = (e + 1) % 3;
-+						// Half a texel of slack, so thin limbs do not break up.
-+						const float ex = x[n] - x[e], ey = y[n] - y[e];
-+						inside = ex * (cy - y[e]) - ey * (cx - x[e]) >= -0.5f * (std::abs(ex) + std::abs(ey));
-+					}
-+					if (inside)
-+						cover[py * MapSize + px] = 1.0f;
-+				}
-+			}
++			Outline::Fill(cover, MapSize, x, y);
 +		}
 +
 +		// Softer the further the actor is above the floor.
 +		const int radius = std::min(1 + (int)(proj.FloorDistance / 120.0f), 4);
-+		for (int pass = 0; pass < 2; pass++)
-+		{
-+			for (int axis = 0; axis < 2; axis++)
-+			{
-+				const int step = axis == 0 ? 1 : MapSize;
-+				for (int py = 0; py < MapSize; py++)
-+				{
-+					for (int px = 0; px < MapSize; px++)
-+					{
-+						const int along = axis == 0 ? px : py;
-+						float sum = 0.0f;
-+						for (int k = std::max(-radius, -along); k <= std::min(radius, MapSize - 1 - along); k++)
-+							sum += cover[py * MapSize + px + k * step];
-+						temp[py * MapSize + px] = sum / (radius * 2 + 1);
-+					}
-+				}
-+				std::copy(temp, temp + MapSize * MapSize, cover);
-+			}
-+		}
++		Outline::Blur(cover, temp, MapSize, radius);
++		Outline::Blur(cover, temp, MapSize, radius);
 +
 +		uint8_t* dest = map.Mip.Data.data();
 +		for (int py = 0; py < MapSize; py++)
@@ -18619,7 +19282,7 @@ index 9ef6f37..aa97bd6 100644
  	return {};
  }
 diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp
-index db734a1..342e23f 100644
+index db734a1..3a2e3a5 100644
 --- a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp
 +++ b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp
 @@ -1,6 +1,7 @@
@@ -18630,7 +19293,7 @@ index db734a1..342e23f 100644
  #include "D3D11CachedTexture.h"
  #include "D3D11FileResource.h"
  #include "Utils/UTF16.h"
-@@ -68,9 +69,181 @@ int D3D11RenderDevice::GetSettingsMultisample()
+@@ -68,9 +69,187 @@ int D3D11RenderDevice::GetSettingsMultisample()
  	case 0: return 0;
  	case 1: return 2;
  	case 2: return 4;
@@ -18677,9 +19340,7 @@ index db734a1..342e23f 100644
 +	const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 +	const double frame = (now - a.LastFrameStart) * 1000.0;
 +	a.LastFrameStart = now;
-+	if (!AutoRenderScale)
-+		return;
-+	if (a.LastSetting != RenderScale)
++	if (AutoRenderScale && a.LastSetting != RenderScale)
 +	{
 +		// Chosen in the menu: start from there.
 +		a.LastSetting = a.Scale = RenderScale;
@@ -18721,6 +19382,7 @@ index db734a1..342e23f 100644
 +				const double time = (double)(to - from) * 1000.0 / (double)clock.Frequency;
 +				if (time < 250.0)
 +				{
++					Cost.Chip = time;
 +					a.GpuTime += time;
 +					a.GpuFrames++;
 +				}
@@ -18730,6 +19392,13 @@ index db734a1..342e23f 100644
 +		Context->Begin(a.Disjoint[a.Slot]);
 +		Context->End(a.Begin[a.Slot]);
 +		a.Open = true;
++	}
++
++	if (!AutoRenderScale)
++	{
++		a.GpuTime = 0.0;
++		a.GpuFrames = 0;
++		return;
 +	}
 +
 +	// Loading and menus say nothing about how fast the game runs.
@@ -18747,7 +19416,7 @@ index db734a1..342e23f 100644
 +	a.Frames = a.GpuFrames = 0;
 +
 +	const double late = 17.6, enough = 13.2;
-+	const int lowest = std::min(RenderScale, 80);
++	const int lowest = std::min(RenderScale, 70);
 +	if (a.ScaleBefore > 0 && a.Quiet > 0.7)
 +	{
 +		// Did going down help? If something else is slow, the picture was made worse for nothing.
@@ -18812,7 +19481,7 @@ index db734a1..342e23f 100644
  HWND D3D11RenderDevice::GetWindowHandle()
  {
  	// To do: this is different for SDL2 backend on Windows
-@@ -335,6 +508,7 @@ bool D3D11RenderDevice::Init(int NewX, int NewY, bool Fullscreen)
+@@ -335,6 +514,7 @@ bool D3D11RenderDevice::Init(int NewX, int NewY, bool Fullscreen)
  		CreateScenePass();
  		CreatePresentPass();
  		CreateBloomPass();
@@ -18820,7 +19489,7 @@ index db734a1..342e23f 100644
  		CreateGIPass();
  
  		Textures.reset(new D3D11TextureManager(this));
-@@ -578,7 +752,7 @@ bool D3D11RenderDevice::UpdateSwapChain()
+@@ -578,7 +758,7 @@ bool D3D11RenderDevice::UpdateSwapChain()
  		{
  			LogMessage("D3D11Drv: Resizing scene buffers to " + std::to_string(CurrentSizeX) + " x " + std::to_string(CurrentSizeY));
  
@@ -18829,7 +19498,7 @@ index db734a1..342e23f 100644
  		}
  		catch (const std::exception& e)
  		{
-@@ -615,9 +789,11 @@ void D3D11RenderDevice::Exit()
+@@ -615,9 +795,11 @@ void D3D11RenderDevice::Exit()
  	if (Context)
  		Context->ClearState();
  
@@ -18841,7 +19510,7 @@ index db734a1..342e23f 100644
  	ReleaseBloomPass();
  	ReleaseScenePass();
  	ReleaseSceneBuffers();
-@@ -658,6 +834,9 @@ void D3D11RenderDevice::ResizeSceneBuffers(int width, int height, int multisampl
+@@ -658,6 +840,9 @@ void D3D11RenderDevice::ResizeSceneBuffers(int width, int height, int multisampl
  	SceneBuffers.PPHitBufferView.reset();
  	SceneBuffers.DepthBufferView.reset();
  	SceneBuffers.DepthShaderView.reset();
@@ -18851,7 +19520,7 @@ index db734a1..342e23f 100644
  	SceneBuffers.NormalShaderView.reset();
  	SceneBuffers.NormalBufferView.reset();
  	SceneBuffers.NormalBuffer.reset();
-@@ -753,7 +932,7 @@ void D3D11RenderDevice::ResizeSceneBuffers(int width, int height, int multisampl
+@@ -753,7 +938,7 @@ void D3D11RenderDevice::ResizeSceneBuffers(int width, int height, int multisampl
  
  	texDesc = {};
  	texDesc.Usage = D3D11_USAGE_DEFAULT;
@@ -18860,7 +19529,7 @@ index db734a1..342e23f 100644
  	texDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
  	if (readableDepth)
  		texDesc.BindFlags |= D3D11_BIND_SHADER_RESOURCE;
-@@ -765,6 +944,16 @@ void D3D11RenderDevice::ResizeSceneBuffers(int width, int height, int multisampl
+@@ -765,6 +950,16 @@ void D3D11RenderDevice::ResizeSceneBuffers(int width, int height, int multisampl
  	texDesc.SampleDesc.Count = SceneBuffers.Multisample;
  	texDesc.SampleDesc.Quality = SceneBuffers.Multisample > 1 ? D3D11_STANDARD_MULTISAMPLE_PATTERN : 0;
  	result = Device->CreateTexture2D(&texDesc, nullptr, SceneBuffers.DepthBuffer.TypedInitPtr());
@@ -18877,7 +19546,7 @@ index db734a1..342e23f 100644
  	ThrowIfFailed(result, "CreateTexture2D(DepthBuffer) failed");
  	SetDebugName(SceneBuffers.DepthBuffer, "SceneBuffers.DepthBuffer");
  
-@@ -803,21 +992,25 @@ void D3D11RenderDevice::ResizeSceneBuffers(int width, int height, int multisampl
+@@ -803,21 +998,25 @@ void D3D11RenderDevice::ResizeSceneBuffers(int width, int height, int multisampl
  
  	D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
  	dsvDesc.Format = DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
@@ -18910,7 +19579,7 @@ index db734a1..342e23f 100644
  		result = Device->CreateShaderResourceView(SceneBuffers.DepthBuffer, &depthSrvDesc, SceneBuffers.DepthShaderView.TypedInitPtr());
  		if (SUCCEEDED(result))
  			SetDebugName(SceneBuffers.DepthShaderView, "SceneBuffers.DepthShaderView");
-@@ -825,6 +1018,28 @@ void D3D11RenderDevice::ResizeSceneBuffers(int width, int height, int multisampl
+@@ -825,6 +1024,28 @@ void D3D11RenderDevice::ResizeSceneBuffers(int width, int height, int multisampl
  			SceneBuffers.DepthShaderView.reset();
  	}
  
@@ -18939,7 +19608,15 @@ index db734a1..342e23f 100644
  	// Normal target: same size and sample count as the colour buffer, because it is drawn alongside
  	// it and targets bound together must match.
  	{
-@@ -1265,7 +1480,7 @@ void D3D11RenderDevice::CreateSceneSamplers()
+@@ -1248,6 +1469,7 @@ void D3D11RenderDevice::CreateScenePass()
+ 	result = Device->CreateBuffer(&bufDesc, nullptr, ScenePass.PackLightBuffer.TypedInitPtr());
+ 	ThrowIfFailed(result, "CreateBuffer(ScenePass.PackLightBuffer) failed");
+ 	SetDebugName(ScenePass.PackLightBuffer, "ScenePass.PackLightBuffer");
++	Bound.PackLightsKnown = false;
+ }
+ 
+ void D3D11RenderDevice::CreateSceneSamplers()
+@@ -1265,7 +1487,7 @@ void D3D11RenderDevice::CreateSceneSamplers()
  		samplerDesc.BorderColor[1] = 1.0f;
  		samplerDesc.BorderColor[2] = 1.0f;
  		samplerDesc.BorderColor[3] = 1.0f;
@@ -18948,7 +19625,7 @@ index db734a1..342e23f 100644
  		samplerDesc.MipLODBias = (float)dummyMipmapCount + LODBias;
  		samplerDesc.Filter = filter;
  		samplerDesc.AddressU = addressmode;
-@@ -1364,6 +1579,9 @@ void D3D11RenderDevice::ReleaseSceneBuffers()
+@@ -1364,6 +1586,9 @@ void D3D11RenderDevice::ReleaseSceneBuffers()
  	SceneBuffers.PPHitBufferView.reset();
  	SceneBuffers.DepthBufferView.reset();
  	SceneBuffers.DepthShaderView.reset();
@@ -18958,7 +19635,7 @@ index db734a1..342e23f 100644
  	SceneBuffers.NormalShaderView.reset();
  	SceneBuffers.NormalBufferView.reset();
  	SceneBuffers.NormalBuffer.reset();
-@@ -1456,6 +1674,8 @@ void D3D11RenderDevice::RunBloomPass()
+@@ -1456,6 +1681,8 @@ void D3D11RenderDevice::RunBloomPass()
  	Context->VSSetShader(PresentPass.PPStep, nullptr, 0);
  	Context->RSSetState(PresentPass.RasterizerState);
  	Context->PSSetConstantBuffers(0, 1, cbs);
@@ -18967,7 +19644,7 @@ index db734a1..342e23f 100644
  	Context->OMSetDepthStencilState(PresentPass.DepthStencilState, 0);
  	Context->OMSetBlendState(PresentPass.BlendState, nullptr, 0xffffffff);
  	Context->UpdateSubresource(BloomPass.ConstantBuffer, 0, nullptr, &pushconstants, 0, 0);
-@@ -1531,7 +1751,7 @@ void D3D11RenderDevice::RunBloomPass()
+@@ -1531,7 +1758,7 @@ void D3D11RenderDevice::RunBloomPass()
  	// Add bloom back to scene post process texture:
  	viewport.Width = (float)SceneBuffers.Width;
  	viewport.Height = (float)SceneBuffers.Height;
@@ -18976,7 +19653,7 @@ index db734a1..342e23f 100644
  	srvs[0] = SceneBuffers.BlurLevels[0].VTextureSRV.get();
  	Context->OMSetRenderTargets(1, rtvs, nullptr);
  	Context->OMSetBlendState(BloomPass.AdditiveBlendState, nullptr, 0xffffffff);
-@@ -1998,6 +2218,398 @@ void D3D11RenderDevice::CreateBloomPass()
+@@ -1998,6 +2225,398 @@ void D3D11RenderDevice::CreateBloomPass()
  	SetDebugName(BloomPass.AdditiveBlendState, "BloomPass.AdditiveBlendState");
  }
  
@@ -19375,7 +20052,7 @@ index db734a1..342e23f 100644
  void D3D11RenderDevice::CreatePresentPass()
  {
  	std::vector<vec2> positions =
-@@ -2177,7 +2789,8 @@ void D3D11RenderDevice::Lock(vec4 InFlashScale, vec4 InFlashFog, vec4 ScreenClea
+@@ -2177,7 +2796,8 @@ void D3D11RenderDevice::Lock(vec4 InFlashScale, vec4 InFlashFog, vec4 ScreenClea
  	{
  		try
  		{
@@ -19385,14 +20062,16 @@ index db734a1..342e23f 100644
  		}
  		catch (const std::exception& e)
  		{
-@@ -2199,19 +2812,33 @@ void D3D11RenderDevice::Lock(vec4 InFlashScale, vec4 InFlashFog, vec4 ScreenClea
+@@ -2199,19 +2819,36 @@ void D3D11RenderDevice::Lock(vec4 InFlashScale, vec4 InFlashFog, vec4 ScreenClea
  
  	FLOAT color[4] = { ScreenClear.x, ScreenClear.y, ScreenClear.z, ScreenClear.w };
  	FLOAT zero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 -	ID3D11RenderTargetView* views[3] = { SceneBuffers.ColorBufferView, SceneBuffers.HitBufferView, SceneBuffers.NormalBufferView };
  	Context->ClearRenderTargetView(SceneBuffers.ColorBufferView, color);
- 	Context->ClearRenderTargetView(SceneBuffers.HitBufferView, zero);
+-	Context->ClearRenderTargetView(SceneBuffers.HitBufferView, zero);
 -	int targetCount = 2;
++	if (HitData)
++		Context->ClearRenderTargetView(SceneBuffers.HitBufferView, zero);
  	// Bound only when the gather will read it: the shader writes SV_Target2 either way, and an
  	// unbound target costs nothing.
  	if (PackGI && SceneBuffers.NormalBufferView)
@@ -19417,12 +20096,14 @@ index db734a1..342e23f 100644
 +// Points the pipeline at the scene, at the start of a frame and after a pass in the middle of it.
 +void D3D11RenderDevice::BindSceneTargets()
 +{
-+	ID3D11RenderTargetView* views[3] = { SceneBuffers.ColorBufferView, SceneBuffers.HitBufferView, SceneBuffers.NormalBufferView };
-+	const int targetCount = PackGI && SceneBuffers.NormalBufferView ? 3 : 2;
++	// The second picture says what the mouse of the editor is on. In the game nobody reads it, and
++	// filling it for every sample of every polygon took a third of what the chip can write.
++	ID3D11RenderTargetView* views[3] = { SceneBuffers.ColorBufferView, HitData ? SceneBuffers.HitBufferView.get() : nullptr, SceneBuffers.NormalBufferView };
++	const int targetCount = PackGI && SceneBuffers.NormalBufferView ? 3 : HitData ? 2 : 1;
  	Context->OMSetRenderTargets(targetCount, views, SceneBuffers.DepthBufferView);
  
  	UINT stride = sizeof(D3D11SceneVertex);
-@@ -2225,16 +2852,10 @@ void D3D11RenderDevice::Lock(vec4 InFlashScale, vec4 InFlashFog, vec4 ScreenClea
+@@ -2225,16 +2862,10 @@ void D3D11RenderDevice::Lock(vec4 InFlashScale, vec4 InFlashFog, vec4 ScreenClea
  	Context->VSSetConstantBuffers(0, 1, cbs);
  
  	D3D11_RECT box = {};
@@ -19442,7 +20123,7 @@ index db734a1..342e23f 100644
  }
  
  D3D11PresentPushConstants D3D11RenderDevice::GetD3D11PresentPushConstants()
-@@ -2317,11 +2938,6 @@ void D3D11RenderDevice::Unlock(bool Blit)
+@@ -2317,11 +2948,6 @@ void D3D11RenderDevice::Unlock(bool Blit)
  			Context->CopyResource(SceneBuffers.PPImage[0], SceneBuffers.ColorBuffer);
  		}
  
@@ -19454,7 +20135,7 @@ index db734a1..342e23f 100644
  		// After bloom, so the indirect term sees the same image the present pass will read.
  		if (PackGI)
  		{
-@@ -2358,10 +2974,13 @@ void D3D11RenderDevice::Unlock(bool Blit)
+@@ -2358,11 +2984,15 @@ void D3D11RenderDevice::Unlock(bool Blit)
  		Context->PSSetShader(PresentPass.Present[presentShader], nullptr, 0);
  		Context->PSSetConstantBuffers(0, 1, cbs);
  		Context->PSSetShaderResources(0, 2, psResources);
@@ -19466,9 +20147,21 @@ index db734a1..342e23f 100644
  		Context->Draw(6, 0);
 +		EndScaleFrame();
  
++		const auto inLine = std::chrono::steady_clock::now();
  		if (SwapChain1)
  		{
-@@ -2624,6 +3243,7 @@ void D3D11RenderDevice::DrawComplexSurface(SurfaceInfo& Surface, SurfaceFacet& F
+ 			UINT flags = 0;
+@@ -2376,6 +3006,9 @@ void D3D11RenderDevice::Unlock(bool Blit)
+ 		{
+ 			SwapChain->Present(UseVSync ? 1 : 0, 0);
+ 		}
++		Cost.Waiting = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - inLine).count();
++		Cost.Batches = (int)(Stats.DrawCalls - DrawCallsBefore);
++		DrawCallsBefore = Stats.DrawCalls;
+ 
+ 		Batch.Pipeline = nullptr;
+ 		Batch.Tex = nullptr;
+@@ -2624,6 +3257,7 @@ void D3D11RenderDevice::DrawComplexSurface(SurfaceInfo& Surface, SurfaceFacet& F
  	info.packlights = {};
  	int lightCount = Surface.NumLights < SurfaceInfo::MaxSurfaceLights ? Surface.NumLights : SurfaceInfo::MaxSurfaceLights;
  	info.packlights.Params = vec4((float)lightCount, 0.0f, 0.0f, 0.0f);
@@ -19476,7 +20169,7 @@ index db734a1..342e23f 100644
  	// Live level lighting starts from the zone's ambient, exactly as the lightmap bake does.
  	info.packlights.Ambient = vec4(Surface.Ambient, 1.0f);
  	for (int i = 0; i < SurfaceInfo::MaxSurfaceLights; i++)
-@@ -2658,7 +3278,33 @@ void D3D11RenderDevice::DrawComplexSurface(SurfaceInfo& Surface, SurfaceFacet& F
+@@ -2658,7 +3292,33 @@ void D3D11RenderDevice::DrawComplexSurface(SurfaceInfo& Surface, SurfaceFacet& F
  	if (info.fogmap != nulltex)
  		info.detailtex = info.fogmap;
  
@@ -19511,7 +20204,7 @@ index db734a1..342e23f 100644
  	SetDescriptorSet(PolyFlags, info);
  
  	DrawComplexSurfaceFaces(info);
-@@ -2677,6 +3323,9 @@ void D3D11RenderDevice::DrawComplexSurfaceFaces(const ComplexSurfaceInfo& info)
+@@ -2677,6 +3337,9 @@ void D3D11RenderDevice::DrawComplexSurfaceFaces(const ComplexSurfaceInfo& info)
  	if (info.detailtex != nulltex && info.fogmap == nulltex) flags |= 4;
  	if (info.fogmap != nulltex) flags |= 8;
  	if (LightMode == 1) flags |= 64;
@@ -19521,7 +20214,7 @@ index db734a1..342e23f 100644
  	// Live level lighting replaces the lightmap rather than adding to it: the shader evaluates
  	// the same lights and ambient the bake used, so applying both would count them twice.
  	if (PackDynamicLighting && info.lightmap != nulltex)
-@@ -2713,12 +3362,6 @@ void D3D11RenderDevice::DrawComplexSurfaceFaces(const ComplexSurfaceInfo& info)
+@@ -2713,12 +3376,6 @@ void D3D11RenderDevice::DrawComplexSurfaceFaces(const ComplexSurfaceInfo& info)
  	vec4 color = info.editorcolor ? *info.editorcolor : vec4(1.0f);
  	color = vec4(color.r * WorldDim, color.g * WorldDim, color.b * WorldDim, color.a);
  
@@ -19534,7 +20227,7 @@ index db734a1..342e23f 100644
  	auto pts = info.facet->Vertices;
  	uint32_t vcount = info.facet->VertexCount;
  
-@@ -2812,6 +3455,14 @@ void D3D11RenderDevice::SetPackLighting(const vec3& ambient, float scaleGlow, co
+@@ -2812,7 +3469,18 @@ void D3D11RenderDevice::SetPackLighting(const vec3& ambient, float scaleGlow, co
  		ActorPackLights.Position[i] = vec4(viewPos.x, viewPos.y, viewPos.z, invRadiusSquared[i]);
  		ActorPackLights.Color[i] = vec4(colors[i], 1.0f);
  	}
@@ -19547,9 +20240,13 @@ index db734a1..342e23f 100644
 +	}
 +	ActorPackLights.Style = SurfaceRelief ? vec4(1.4f, 0.55f, 0.0f, 0.0f) : vec4(0.0f);
  	ActorLightsValid = true;
++	ActorLightsKey += 2;
++	if (ActorLightsKey < 2)
++		ActorLightsKey = 2;
  }
  
-@@ -2823,13 +3474,31 @@ void D3D11RenderDevice::DrawGouraudPolygon(TextureInfo& Info, const GouraudVerte
+ void D3D11RenderDevice::DrawGouraudPolygon(TextureInfo& Info, const GouraudVertex* Pts, int NumPts, uint32_t PolyFlags)
+@@ -2823,17 +3491,40 @@ void D3D11RenderDevice::DrawGouraudPolygon(TextureInfo& Info, const GouraudVerte
  
  	D3D11CachedTexture* tex = Textures->GetTexture(&Info, !!(PolyFlags & PF_Masked));
  
@@ -19565,24 +20262,37 @@ index db734a1..342e23f 100644
  	// Per-pixel lighting reproduces VertexLight::GetVertexLight at pixel rate. Modulated and
  	// unlit polygons keep the existing path, where the vertex colour is not lighting.
  	bool actorLighting = ActorLightsValid && (PolyFlags & (PF_Modulated | PF_Unlit)) == 0;
- 	D3D11PackLightBlock actorLights = actorLighting ? ActorPackLights : D3D11PackLightBlock();
-+
+-	D3D11PackLightBlock actorLights = actorLighting ? ActorPackLights : D3D11PackLightBlock();
+-	if (memcmp(&Batch.PackLights, &actorLights, sizeof(D3D11PackLightBlock)) != 0)
 +	// Mods paint guns with the game's fire, water and shield pictures, often as a reflection. Those
 +	// are not materials with bumps that shine: taken for that, they glittered and glared.
 +	const bool effect = Info.Effect || (PolyFlags & (PF_Environment | PF_Translucent)) != 0;
 +	float effectLevel = 1.0f;
-+	if (actorLighting && effect)
-+	{
-+		actorLights.Style = vec4(0.0f);
-+		for (vec4& probe : actorLights.Probe)
-+			probe *= 0.5f;
-+		if (Info.Effect)
-+			effectLevel = (PolyFlags & PF_Translucent) ? 0.62f : 0.72f;
-+	}
- 	if (memcmp(&Batch.PackLights, &actorLights, sizeof(D3D11PackLightBlock)) != 0)
++	if (actorLighting && effect && Info.Effect)
++		effectLevel = (PolyFlags & PF_Translucent) ? 0.62f : 0.72f;
++	// Compared by name: the lights are as big as ten corners, and a creature has hundreds of triangles.
++	const uint32_t key = actorLighting ? ActorLightsKey + (effect ? 1 : 0) : 0;
++	if (Batch.LightKey != key)
  	{
- 		AddDrawBatch();
-@@ -2903,9 +3572,9 @@ void D3D11RenderDevice::DrawGouraudPolygon(TextureInfo& Info, const GouraudVerte
+-		AddDrawBatch();
+-		Batch.PackLights = actorLights;
++		D3D11PackLightBlock actorLights = actorLighting ? ActorPackLights : D3D11PackLightBlock();
++		if (actorLighting && effect)
++		{
++			actorLights.Style = vec4(0.0f);
++			for (vec4& probe : actorLights.Probe)
++				probe *= 0.5f;
++		}
++		if (memcmp(&Batch.PackLights, &actorLights, sizeof(D3D11PackLightBlock)) != 0)
++		{
++			AddDrawBatch();
++			Batch.PackLights = actorLights;
++		}
++		Batch.LightKey = key;
+ 	}
+ 
+ 	float UMult = tex->UMult;
+@@ -2903,9 +3594,9 @@ void D3D11RenderDevice::DrawGouraudPolygon(TextureInfo& Info, const GouraudVerte
  				vertex->Normal.z = P->Normal.z;
  				// With per-pixel lighting the vertex colour carries no light; otherwise it is
  				// the vertex light exactly as before.
@@ -19595,7 +20305,16 @@ index db734a1..342e23f 100644
  				vertex->Color.a = 1.0f;
  				vertex++;
  			}
-@@ -2986,7 +3655,8 @@ void D3D11RenderDevice::DrawTile(TextureInfo& Info, float X, float Y, float XL,
+@@ -2924,7 +3615,7 @@ void D3D11RenderDevice::DrawGouraudPolygon(TextureInfo& Info, const GouraudVerte
+ 	}
+ 
+ 	// The lights apply to the draw that set them; the next caller has to ask again.
+-	ActorLightsValid = false;
++	ActorLightsValid = ActorLightsHeld;
+ 
+ 	Stats.GouraudPolygons++;
+ }
+@@ -2986,7 +3677,8 @@ void D3D11RenderDevice::DrawTile(TextureInfo& Info, float X, float Y, float XL,
  			g = Color.y * CanvasDim;
  			b = Color.z * CanvasDim;
  		}
@@ -19605,7 +20324,7 @@ index db734a1..342e23f 100644
  
  		float rfx2z = RFX2 * Z;
  		float rfy2z = RFY2 * Z;
-@@ -3237,8 +3907,8 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
+@@ -3237,8 +3929,8 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
  		Context->OMSetRenderTargets(1, rtvs, nullptr);
  
  		D3D11_VIEWPORT viewport = {};
@@ -19616,7 +20335,7 @@ index db734a1..342e23f 100644
  		viewport.MaxDepth = 1.0f;
  		Context->RSSetViewports(1, &viewport);
  
-@@ -3263,6 +3933,8 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
+@@ -3263,6 +3955,8 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
  		Context->PSSetShader(PresentPass.Present[presentShader], nullptr, 0);
  		Context->PSSetConstantBuffers(0, 1, cbs);
  		Context->PSSetShaderResources(0, 2, psResources);
@@ -19625,7 +20344,7 @@ index db734a1..342e23f 100644
  		Context->OMSetDepthStencilState(PresentPass.DepthStencilState, 0);
  		Context->OMSetBlendState(PresentPass.BlendState, nullptr, 0xffffffff);
  		Context->UpdateSubresource(PresentPass.PresentConstantBuffer, 0, nullptr, &pushconstants, 0, 0);
-@@ -3288,9 +3960,10 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
+@@ -3288,9 +3982,10 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
  		{
  			int desty = GammaCorrectScreenshots ? y : (h - y - 1);
  			uint8_t* dest = (uint8_t*)data + desty * w * 4;
@@ -19637,7 +20356,7 @@ index db734a1..342e23f 100644
  				float red = halfToFloatSimple(*(src++));
  				float green = halfToFloatSimple(*(src++));
  				float blue = halfToFloatSimple(*(src++));
-@@ -3325,6 +3998,7 @@ void D3D11RenderDevice::EndFlash()
+@@ -3325,6 +4020,7 @@ void D3D11RenderDevice::EndFlash()
  		SceneConstants.ObjectToProjection = mat4::identity();
  		SceneConstants.ObjectToView = mat4::identity();
  		SceneConstants.NearClip = vec4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -19645,7 +20364,7 @@ index db734a1..342e23f 100644
  		Context->UpdateSubresource(ScenePass.ConstantBuffer, 0, nullptr, &SceneConstants, 0, 0);
  
  		SetPipeline(PF_Highlighted, true);
-@@ -3356,6 +4030,24 @@ void D3D11RenderDevice::EndFlash()
+@@ -3356,6 +4052,24 @@ void D3D11RenderDevice::EndFlash()
  		if (CurrentFrame)
  			SetSceneNode(CurrentFrame);
  	}
@@ -19670,7 +20389,7 @@ index db734a1..342e23f 100644
  }
  
  void D3D11RenderDevice::SetSceneNode(SceneNode* Frame)
-@@ -3369,10 +4061,13 @@ void D3D11RenderDevice::SetSceneNode(SceneNode* Frame)
+@@ -3369,10 +4083,13 @@ void D3D11RenderDevice::SetSceneNode(SceneNode* Frame)
  	RFY2 = 2.0f * RProjZ * Aspect / Frame->FY;
  
  	SceneViewport = {};
@@ -19688,7 +20407,7 @@ index db734a1..342e23f 100644
  	SceneViewport.MinDepth = 0.1f;
  	SceneViewport.MaxDepth = 1.0f;
  	Context->RSSetViewports(1, &SceneViewport);
-@@ -3385,6 +4080,7 @@ void D3D11RenderDevice::SetSceneNode(SceneNode* Frame)
+@@ -3385,6 +4102,7 @@ void D3D11RenderDevice::SetSceneNode(SceneNode* Frame)
  
  	SceneConstants.ObjectToView = Frame->WorldToView * Frame->ObjectToWorld;
  	SceneConstants.NearClip = Frame->NearClip;
@@ -19696,10 +20415,93 @@ index db734a1..342e23f 100644
  
  	Context->UpdateSubresource(ScenePass.ConstantBuffer, 0, nullptr, &SceneConstants, 0, 0);
  }
-@@ -3497,6 +4193,23 @@ void D3D11RenderDevice::DrawEntry(const DrawBatchEntry& entry)
+@@ -3418,6 +4136,7 @@ void D3D11RenderDevice::AddDrawBatch()
+ 		QueuedBatches.push_back(Batch);
+ 		Batch.SceneIndexStart = SceneIndexPos;
+ 		Batch.PackLights = D3D11PackLightBlock();
++		Batch.LightKey = 0;
  	}
- 	Context->PSSetShader(entry.Pipeline->PixelShader, nullptr, 0);
+ }
  
+@@ -3427,8 +4146,14 @@ void D3D11RenderDevice::DrawBatches(bool nextBuffer)
+ 
+ 	UnmapVertices();
+ 
++	// Other passes have been at the settings since the last time.
++	Bound.Before = nullptr;
+ 	for (const DrawBatchEntry& entry : QueuedBatches)
++	{
+ 		DrawEntry(entry);
++		Bound.Before = &entry;
++	}
++	Bound.Before = nullptr;
+ 	QueuedBatches.clear();
+ 
+ 	MapVertices(nextBuffer);
+@@ -3445,7 +4170,7 @@ void D3D11RenderDevice::DrawBatches(bool nextBuffer)
+ 	// Periodic draw statistics: a frame that draws nothing looks the same from the sofa as a
+ 	// frame that draws black, and the log is the only channel back from the console.
+ 	static int statsFrame = 0;
+-	if ((++statsFrame % 240) == 0)
++	if ((++statsFrame % 100000) == 0)
+ 	{
+ 		LogMessage("D3D11Drv: shadow slices on " + std::to_string(ShadowSlicesAssigned) + " surfaces");
+ 		ShadowSlicesAssigned = 0;
+@@ -3482,32 +4207,75 @@ void D3D11RenderDevice::DrawEntry(const DrawBatchEntry& entry)
+ 		Context->RSSetViewports(1, &SceneViewport);
+ 	}
+ 
+-	Context->PSSetSamplers(0, 4, samplers);
+-	Context->PSSetShaderResources(0, 4, views);
+-	Context->UpdateSubresource(ScenePass.PackLightBuffer, 0, nullptr, &entry.PackLights, 0, 0);
+-	ID3D11Buffer* packLightBuffers[1] = { ScenePass.PackLightBuffer.get() };
+-	Context->PSSetConstantBuffers(1, 1, packLightBuffers);
+-	// The shadow atlas is bound once for the frame, at the slots the scene shader reads.
+-	if (PackDynamicLighting && ShadowAtlasView)
++	// Each of these calls costs about as much as drawing a hundred triangles, and most batches only
++	// differ in one picture.
++	const DrawBatchEntry* before = Bound.Before;
++	const bool samePipeline = before && before->Pipeline == entry.Pipeline;
++	if (!before || before->TexSamplerMode != entry.TexSamplerMode || before->MacrotexSamplerMode != entry.MacrotexSamplerMode || before->DetailtexSamplerMode != entry.DetailtexSamplerMode)
++		Context->PSSetSamplers(0, 4, samplers);
++	if (!before)
++		Context->PSSetShaderResources(0, 4, views);
++	else if (before->Tex != entry.Tex || before->Lightmap != entry.Lightmap || before->Macrotex != entry.Macrotex || before->Detailtex != entry.Detailtex)
+ 	{
+-		ID3D11ShaderResourceView* shadowView = ShadowAtlasView;
+-		ID3D11SamplerState* shadowSampler = ShadowSampler;
+-		Context->PSSetShaderResources(6, 1, &shadowView);
+-		Context->PSSetSamplers(6, 1, &shadowSampler);
++		const int first = before->Tex != entry.Tex ? 0 : 1, last = before->Macrotex != entry.Macrotex || before->Detailtex != entry.Detailtex ? 4 : before->Lightmap != entry.Lightmap ? 2 : 1;
++		Context->PSSetShaderResources(first, last - first, views + first);
+ 	}
+-	Context->PSSetShader(entry.Pipeline->PixelShader, nullptr, 0);
+-
+-	Context->OMSetBlendState(entry.Pipeline->BlendState, entry.BlendConstants, 0xffffffff);
+-	Context->OMSetDepthStencilState(entry.Pipeline->DepthStencilState, StencilRef);
++	if (!Bound.PackLightsKnown || memcmp(&Bound.PackLights, &entry.PackLights, sizeof(D3D11PackLightBlock)) != 0)
++	{
++		Context->UpdateSubresource(ScenePass.PackLightBuffer, 0, nullptr, &entry.PackLights, 0, 0);
++		Bound.PackLights = entry.PackLights;
++		Bound.PackLightsKnown = true;
++	}
++	if (!before)
++	{
++		ID3D11Buffer* packLightBuffers[1] = { ScenePass.PackLightBuffer.get() };
++		Context->PSSetConstantBuffers(1, 1, packLightBuffers);
++		// The shadow atlas is bound once for the frame, at the slots the scene shader reads.
++		if (PackDynamicLighting && ShadowAtlasView)
++		{
++			ID3D11ShaderResourceView* shadowView = ShadowAtlasView;
++			ID3D11SamplerState* shadowSampler = ShadowSampler;
++			Context->PSSetShaderResources(6, 1, &shadowView);
++			Context->PSSetSamplers(6, 1, &shadowSampler);
++		}
++	}
++	if (!samePipeline)
++		Context->PSSetShader(entry.Pipeline->PixelShader, nullptr, 0);
+ 
+-	Context->IASetPrimitiveTopology(entry.Pipeline->PrimitiveTopology);
 +	const bool water = entry.Pipeline == &ScenePass.WaterPipeline;
 +	const bool soft = entry.Pipeline == &ScenePass.SoftPipeline;
 +	if (soft)
@@ -19716,11 +20518,17 @@ index db734a1..342e23f 100644
 +		Context->PSSetSamplers(7, 1, clampSampler);
 +		Context->PSSetConstantBuffers(0, 1, uniforms);
 +	}
-+
- 	Context->OMSetBlendState(entry.Pipeline->BlendState, entry.BlendConstants, 0xffffffff);
- 	Context->OMSetDepthStencilState(entry.Pipeline->DepthStencilState, StencilRef);
  
-@@ -3507,7 +4220,11 @@ void D3D11RenderDevice::DrawEntry(const DrawBatchEntry& entry)
+-	Context->RSSetState(entry.Pipeline->RasterizerState[SceneBuffers.Multisample > 1]);
++	if (!samePipeline || memcmp(before->BlendConstants, entry.BlendConstants, sizeof(entry.BlendConstants)) != 0)
++		Context->OMSetBlendState(entry.Pipeline->BlendState, entry.BlendConstants, 0xffffffff);
++	if (!samePipeline)
++	{
++		Context->OMSetDepthStencilState(entry.Pipeline->DepthStencilState, StencilRef);
++		Context->IASetPrimitiveTopology(entry.Pipeline->PrimitiveTopology);
++		Context->RSSetState(entry.Pipeline->RasterizerState[SceneBuffers.Multisample > 1]);
++	}
+ 
  	Context->DrawIndexed((UINT)icount, (UINT)entry.SceneIndexStart, 0);
  	Stats.DrawCalls++;
  
@@ -19734,7 +20542,7 @@ index db734a1..342e23f 100644
  
  // Face basis shared with the shadow lookup in Scene.frag. Both sides pick a face by the dominant
 diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.h b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.h
-index 8034d05..7c47c3f 100644
+index 8034d05..04e6834 100644
 --- a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.h
 +++ b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.h
 @@ -37,6 +37,7 @@ struct D3D11ScenePushConstants
@@ -19776,7 +20584,7 @@ index 8034d05..7c47c3f 100644
  };
  
  	// The per-surface texture mapping that turns a world position into every texture coordinate
-@@ -118,11 +143,38 @@ public:
+@@ -118,16 +143,45 @@ public:
  	void Draw2DLine(vec4 Color, uint32_t LineFlags, vec3 P1, vec3 P2) override;
  	void Draw2DPoint(vec4 Color, uint32_t LineFlags, float X1, float Y1, float X2, float Y2, float Z) override;
  	void SetStencilRef(int reference) override;
@@ -19815,7 +20623,14 @@ index 8034d05..7c47c3f 100644
  	void SetSceneNode(SceneNode* Frame) override;
  	void PrecacheTexture(TextureInfo& Info, uint32_t PolyFlags) override;
  	bool SupportsTextureFormat(TextureFormat Format) override;
-@@ -189,6 +241,10 @@ public:
+ 	void UpdateTextureRect(TextureInfo& Info, int U, int V, int UL, int VL) override;
+ 	void SetPackLighting(const vec3& ambient, float scaleGlow, const vec3* locations, const vec3* colors, const float* invRadiusSquared, int count) override;
++	void HoldPackLighting(bool hold) override { ActorLightsHeld = hold; ActorLightsValid = ActorLightsValid && hold; }
++	bool LightsMeshes() const override { return true; }
+ 
+ 	void SetHitLocation();
+ 
+@@ -189,6 +243,10 @@ public:
  		ComPtr<ID3D11Texture2D> NormalBuffer;
  		ComPtr<ID3D11RenderTargetView> NormalBufferView;
  		ComPtr<ID3D11ShaderResourceView> NormalShaderView;
@@ -19826,7 +20641,7 @@ index 8034d05..7c47c3f 100644
  		int GIBufferSizeX = 0;
  		int GIBufferSizeY = 0;
  		ComPtr<ID3D11ShaderResourceView> PPImageShaderView[2];
-@@ -228,6 +284,9 @@ public:
+@@ -228,6 +286,9 @@ public:
  		ScenePipelineState LinePipeline[2];
  		ScenePipelineState PointPipeline[2];
  		ScenePipelineState StencilPipelines[3];
@@ -19836,7 +20651,32 @@ index 8034d05..7c47c3f 100644
  		float LODBias = 0.0f;
  	} ScenePass;
  
-@@ -302,6 +361,38 @@ public:
+@@ -244,13 +305,23 @@ public:
+ 		D3D11CachedTexture* Detailtex = nullptr;
+ 		D3D11CachedTexture* Macrotex = nullptr;
+ 		D3D11PackLightBlock PackLights;
++		uint32_t LightKey = 0;	// names what is in PackLights: 0 nothing, 1 no name, else the mesh
+ 		uint32_t TexSamplerMode = 0;
+ 		uint32_t DetailtexSamplerMode = 0;
+ 		uint32_t MacrotexSamplerMode = 0;
+ 		float BlendConstants[4] = {};
+ 	} Batch;
+ 	std::vector<DrawBatchEntry> QueuedBatches;
+-	bool ActorLightsValid = false;
++	// What the last batch left behind, so that the next one only sets what is different
++	struct
++	{
++		const DrawBatchEntry* Before = nullptr;
++		D3D11PackLightBlock PackLights;
++		bool PackLightsKnown = false;
++	} Bound;
++	uint64_t DrawCallsBefore = 0;
++	bool ActorLightsValid = false, ActorLightsHeld = false;
++	uint32_t ActorLightsKey = 2;	// even, a new one for each mesh
+ 	// CPU geometry relief, per frame: how many vertices it generated, on how many surfaces,
+ 	// and how many surfaces fell back to their plain polygon.
+ 	bool SubdivisionLogged = false;
+@@ -302,6 +373,38 @@ public:
  		ComPtr<ID3D11Buffer> GIConstantBuffer;
  	} GIPass;
  
@@ -19875,7 +20715,7 @@ index 8034d05..7c47c3f 100644
  	std::unique_ptr<D3D11TextureManager> Textures;
  	std::unique_ptr<D3D11UploadManager> Uploads;
  
-@@ -341,6 +432,11 @@ private:
+@@ -341,6 +444,11 @@ private:
  
  	void CreatePresentPass();
  	void CreateBloomPass();
@@ -19887,7 +20727,7 @@ index 8034d05..7c47c3f 100644
  	void CreateGIPass();
  	void SetGlobalIlluminationEnabled(bool enabled);
  	void RunGIPass();
-@@ -356,6 +452,8 @@ private:
+@@ -356,6 +464,8 @@ private:
  	void ReleaseSceneBuffers();
  
  	void RunBloomPass();
@@ -19896,6 +20736,22 @@ index 8034d05..7c47c3f 100644
  	void BlurStep(ID3D11ShaderResourceView* input, ID3D11RenderTargetView* output, bool vertical);
  	float ComputeBlurGaussian(float n, float theta);
  	void ComputeBlurSamples(int sampleCount, float blurAmount, float* sampleWeights);
+@@ -565,6 +675,7 @@ inline void D3D11RenderDevice::SetDescriptorSet(uint32_t PolyFlags, D3D11CachedT
+ 		Batch.DetailtexSamplerMode = 0;
+ 		Batch.MacrotexSamplerMode = 0;
+ 		Batch.PackLights = D3D11PackLightBlock();
++		Batch.LightKey = 0;
+ 	}
+ }
+ 
+@@ -585,6 +696,7 @@ inline void D3D11RenderDevice::SetDescriptorSet(uint32_t PolyFlags, const Comple
+ 		Batch.Detailtex = info.detailtex;
+ 		Batch.Macrotex = info.macrotex;
+ 		Batch.PackLights = info.packlights;
++		Batch.LightKey = 1;
+ 		Batch.TexSamplerMode = samplermode;
+ 		Batch.DetailtexSamplerMode = detailsamplermode;
+ 		Batch.MacrotexSamplerMode = macrosamplermode;
 diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11TextureManager.cpp b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11TextureManager.cpp
 index 1784d34..2b09461 100644
 --- a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11TextureManager.cpp
@@ -20375,7 +21231,7 @@ index a7d42da..73edd4c 100644
  
  	if ((uint32_t)Info.USize > 16384 || (uint32_t)Info.VSize > 16384 || !uploader)
 diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/RenderDevice.h b/src/SurrealEngine/SurrealEngine/RenderDevice/RenderDevice.h
-index 6e2792f..083f11b 100644
+index 6e2792f..978e225 100644
 --- a/src/SurrealEngine/SurrealEngine/RenderDevice/RenderDevice.h
 +++ b/src/SurrealEngine/SurrealEngine/RenderDevice/RenderDevice.h
 @@ -28,6 +28,7 @@ struct SceneNode
@@ -20418,7 +21274,7 @@ index 6e2792f..083f11b 100644
  };
  
  class OutputDevice
-@@ -139,8 +158,13 @@ public:
+@@ -139,14 +158,23 @@ public:
  	virtual void PopHit(int Count, bool bForce) = 0;
  	virtual void ReadPixels(TextureColor* Pixels) = 0;
  	virtual void EndFlash() = 0;
@@ -20432,11 +21288,24 @@ index 6e2792f..083f11b 100644
  	virtual bool SupportsTextureFormat(TextureFormat Format) = 0;
  	virtual void UpdateTextureRect(TextureInfo& Info, int U, int V, int UL, int VL) = 0;
  
-@@ -191,7 +215,44 @@ public:
+ 	// Lights for the actor about to be drawn, for per-pixel lighting. The renderer turns
+ 	// these into view space itself.
+ 	virtual void SetPackLighting(const vec3& ambient, float scaleGlow, const vec3* locations, const vec3* colors, const float* invRadiusSquared, int count) { }
++	// The lights stay for everything that is drawn until they are let go, instead of for one polygon
++	virtual void HoldPackLighting(bool hold) {}
++	// Whether meshes are lit while they are drawn, so that nobody needs to light their corners
++	virtual bool LightsMeshes() const { return false; }
+ 
+ 	bool ParseCommand(std::string* cmd, const std::string& keyword) { return false; }
+ 
+@@ -191,7 +219,47 @@ public:
  	virtual void SetGlobalIlluminationEnabled(bool enabled) {}	// may rebuild scene buffers
  	bool PackGI = false;			// screen-space global illumination over the baked scene
  	// The present pass grading: sharpening, the filmic curve and the vignette, as one switch.
 +	int RenderScale = 100;		// percent of the screen's width and height the scene is drawn at
++	// What the last frame cost, in milliseconds: standing in line for the screen, and the graphics chip
++	// (of a few frames ago, 0 when it cannot be timed). And how often it had to be told something.
++	struct FrameCost { double Waiting = 0.0, Chip = 0.0; int Batches = 0; } Cost;
 +	bool AutoRenderScale = false;	// draw smaller while the frame rate cannot be kept, never larger
 +	virtual std::string RenderSizeText() const { return {}; }
 +	virtual bool DepthReadable() const { return true; }	// contact shading, water and light shafts need it
@@ -22833,10 +23702,10 @@ index 0000000..6be1153
 +};
 diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/HostApp.h b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/HostApp.h
 new file mode 100644
-index 0000000..4b2b59d
+index 0000000..2cf393b
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/HostApp.h
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,29 @@
 +#pragma once
 +
 +#include <cstdint>
@@ -22859,6 +23728,9 @@ index 0000000..4b2b59d
 +	// Whether the last time ended in a crash, and what the log says about it
 +	bool EndedBadly();
 +	std::string LastCrash();
++
++	// 1 when the console runs this as a game, 0 as an app with less of everything, -1 when it is not known
++	int FullPower();
 +
 +	// Asks the system what this console's graphics can do for apps
 +	std::string GraphicsReport();
@@ -28387,6 +29259,129 @@ index 0000000..7a7f062
 +	static bool Active();
 +	static void PassOn();
 +};
+diff --git a/src/SurrealEngine/SurrealEngine/Utils/LaterFile.cpp b/src/SurrealEngine/SurrealEngine/Utils/LaterFile.cpp
+new file mode 100644
+index 0000000..ea4f789
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/Utils/LaterFile.cpp
+@@ -0,0 +1,87 @@
++
++#include "Precomp.h"
++#include "LaterFile.h"
++#include "File.h"
++#include <condition_variable>
++#include <deque>
++#include <mutex>
++#include <thread>
++
++namespace
++{
++	struct Job
++	{
++		std::string Filename;
++		std::vector<uint8_t> Data;
++		std::shared_ptr<LaterFile::Ticket> Ticket;
++	};
++
++	struct Worker
++	{
++		std::mutex Lock;
++		std::condition_variable More, Empty;
++		std::deque<Job> Jobs;
++		bool Started = false, Busy = false;
++
++		void Run()
++		{
++			std::unique_lock<std::mutex> hold(Lock);
++			while (true)
++			{
++				More.wait(hold, [&] { return !Jobs.empty(); });
++				Job job = std::move(Jobs.front());
++				Jobs.pop_front();
++				Busy = true;
++				hold.unlock();
++				try
++				{
++					File::write_all_bytes(job.Filename, job.Data.data(), job.Data.size());
++				}
++				catch (const std::exception& e)
++				{
++					job.Ticket->Error = e.what();
++					job.Ticket->Failed = true;
++				}
++				job.Ticket->Done = true;
++				hold.lock();
++				Busy = false;
++				if (Jobs.empty())
++					Empty.notify_all();
++			}
++		}
++	};
++
++	// Stays for as long as the program does, so that the thread never loses it.
++	Worker& TheWorker()
++	{
++		static Worker* worker = new Worker();
++		return *worker;
++	}
++}
++
++std::shared_ptr<LaterFile::Ticket> LaterFile::Write(const std::string& filename, std::vector<uint8_t> data)
++{
++	Worker& worker = TheWorker();
++	auto ticket = std::make_shared<Ticket>();
++	std::unique_lock<std::mutex> hold(worker.Lock);
++	worker.Jobs.push_back({ filename, std::move(data), ticket });
++	if (!worker.Started)
++	{
++		worker.Started = true;
++		std::thread([&worker] { worker.Run(); }).detach();
++	}
++	worker.More.notify_one();
++	return ticket;
++}
++
++std::shared_ptr<LaterFile::Ticket> LaterFile::Write(const std::string& filename, const std::string& text)
++{
++	return Write(filename, std::vector<uint8_t>(text.begin(), text.end()));
++}
++
++void LaterFile::Finish()
++{
++	Worker& worker = TheWorker();
++	std::unique_lock<std::mutex> hold(worker.Lock);
++	worker.Empty.wait(hold, [&] { return worker.Jobs.empty() && !worker.Busy; });
++}
+diff --git a/src/SurrealEngine/SurrealEngine/Utils/LaterFile.h b/src/SurrealEngine/SurrealEngine/Utils/LaterFile.h
+new file mode 100644
+index 0000000..dbda684
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/Utils/LaterFile.h
+@@ -0,0 +1,24 @@
++#pragma once
++
++#include <atomic>
++#include <cstdint>
++#include <memory>
++#include <string>
++#include <vector>
++
++// Files that are written while the game goes on. One after the other, in the order they came.
++class LaterFile
++{
++public:
++	struct Ticket
++	{
++		std::atomic<bool> Done{ false };
++		bool Failed = false;
++		std::string Error;
++	};
++
++	static std::shared_ptr<Ticket> Write(const std::string& filename, std::vector<uint8_t> data);
++	static std::shared_ptr<Ticket> Write(const std::string& filename, const std::string& text);
++	// Waits until everything is on the disk
++	static void Finish();
++};
 diff --git a/src/SurrealEngine/SurrealEngine/Utils/Random.cpp b/src/SurrealEngine/SurrealEngine/Utils/Random.cpp
 index 9319cec..6048af5 100644
 --- a/src/SurrealEngine/SurrealEngine/Utils/Random.cpp
@@ -28834,7 +29829,7 @@ index 5ef79b4..a61ec48 100644
  	{
  		DynArrayToIntExpression* expr = Create<DynArrayToIntExpression>(exproffset);
 diff --git a/src/SurrealEngine/SurrealEngine/VM/Bytecode.h b/src/SurrealEngine/SurrealEngine/VM/Bytecode.h
-index dfa376d..233337b 100644
+index dfa376d..6054557 100644
 --- a/src/SurrealEngine/SurrealEngine/VM/Bytecode.h
 +++ b/src/SurrealEngine/SurrealEngine/VM/Bytecode.h
 @@ -1,5 +1,7 @@
@@ -28845,7 +29840,7 @@ index dfa376d..233337b 100644
  #include "Packages/Core/UClass.h"
  #include "Packages/Core/Properties/UProperty.h"
  #include "Package/Package.h"
-@@ -11,7 +13,7 @@ class BytecodeStream;
+@@ -11,12 +13,18 @@ class BytecodeStream;
  class Bytecode
  {
  public:
@@ -28854,7 +29849,20 @@ index dfa376d..233337b 100644
  
  	int FindStatementIndex(uint16_t offset) const
  	{
-@@ -49,6 +51,9 @@ public:
+-		auto it = OffsetToExpression.find(offset);
+-		return it != OffsetToExpression.end() ? it->second->StatementIndex : -1;
++		// Every jump of a script asks this, so the answers are laid out once.
++		if (OffsetToStatement.empty())
++		{
++			OffsetToStatement.assign(OffsetToExpression.empty() ? 1 : (size_t)OffsetToExpression.rbegin()->first + 1, -1);
++			for (const auto& it : OffsetToExpression)
++				OffsetToStatement[it.first] = it.second->StatementIndex;
++		}
++		return offset < OffsetToStatement.size() ? OffsetToStatement[offset] : -1;
+ 	}
+ 
+ 	int FindOffset(int statementIndex) const
+@@ -49,6 +57,9 @@ public:
  
  private:
  	Expression* ReadToken(BytecodeStream* stream, int depth);
@@ -28864,6 +29872,14 @@ index dfa376d..233337b 100644
  
  	template<typename T>
  	T* Create(uint16_t offset)
+@@ -59,6 +70,7 @@ private:
+ 	}
+ 
+ 	std::map<uint16_t, Expression*> OffsetToExpression;
++	mutable std::vector<int> OffsetToStatement;
+ 	static MemoryArena arena;
+ };
+ 
 diff --git a/src/SurrealEngine/SurrealEngine/VM/Expression.h b/src/SurrealEngine/SurrealEngine/VM/Expression.h
 index 3943d6d..d05101b 100644
 --- a/src/SurrealEngine/SurrealEngine/VM/Expression.h
@@ -31638,7 +32654,7 @@ index 0000000..d9c8da8
 +if __name__ == '__main__':
 +    sys.exit(main())
 diff --git a/uwp/AppxManifest.xml b/uwp/AppxManifest.xml
-index b128687..606bf90 100644
+index b128687..6030c81 100644
 --- a/uwp/AppxManifest.xml
 +++ b/uwp/AppxManifest.xml
 @@ -8,7 +8,7 @@
@@ -31646,7 +32662,7 @@ index b128687..606bf90 100644
        Name="Rockso85.SurrealX"
        Publisher="CN=SurrealUWPDev"
 -      Version="1.0.0.0"
-+      Version="1.0.30.0"
++      Version="1.0.31.0"
        ProcessorArchitecture="x64" />
  
    <Properties>
@@ -31659,28 +32675,51 @@ index b128687..606bf90 100644
      <!-- The game data lives on the USB drive, which Xbox Dev Mode maps to E:\ (D:\ is where
           apps are installed). Microsoft documents broadFileSystemAccess as unsupported on Xbox,
 diff --git a/uwp/build-engine-uwp.sh b/uwp/build-engine-uwp.sh
-index 61bd69e..bf283a1 100644
+index 61bd69e..def20fd 100644
 --- a/uwp/build-engine-uwp.sh
 +++ b/uwp/build-engine-uwp.sh
-@@ -158,7 +158,7 @@ grep -h "error " "$OUT"/obj/*.log 2>/dev/null | sed 's/.*error //' | sort | uniq
+@@ -132,7 +132,7 @@ compile_one() {
+     # openmpt is compiled for the console too now: it is the only decoder for the .umx tracker
+     # music Unreal Gold ships, and these are the defines its CMakeLists sets on its target.
+     "$VC/bin/Hostx64/x64/cl.exe" \
+-        /nologo /c /EHsc /MD /O2 /W0 $STD \
++        /nologo /c /EHsc /MD /O2 /GL /arch:AVX /DNDEBUG /W0 $STD \
+         /DNOMINMAX /DWIN32 /D_WINDOWS /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS /DSURREAL_CONSOLE=1 /DMINIMP3_NO_STDIO $FAM /D_WIN32_WINNT=0x0A00 \
+         /DLIBOPENMPT_BUILD /DMPT_WITH_MINIZ /DMPT_WITH_MINIMP3 /DMPT_WITH_STBVORBIS /DMPT_BUILD_MSVC \
+         $EXTRA $INC /Fo"$(cygpath -w "$obj")" "$(cygpath -w "$SRC/$rel")" > "$log" 2>&1
+@@ -158,15 +158,15 @@ grep -h "error " "$OUT"/obj/*.log 2>/dev/null | sed 's/.*error //' | sort | uniq
  
  # --- host (UWP App/CoreWindow) objects + link ------------------------------------------------
  if [ -f "$OUT/../src/App.cpp" ] || [ -f "src/App.cpp" ]; then
 -    for h in src/main.cpp src/App.cpp src/factory.cpp; do
 +    for h in src/main.cpp src/App.cpp src/factory.cpp src/ftp_sync.cpp; do
          stem=$(basename "$h" .cpp)
-         "$VC/bin/Hostx64/x64/cl.exe" /nologo /c /EHsc /MD /O2 /W0 /std:c++20             /DNOMINMAX /DWIN32 /D_WINDOWS /DUNICODE /D_UNICODE /DSURREAL_CONSOLE=1 /D_WIN32_WINNT=0x0A00             /I "$(w "$PWD/src")" /I "$(w "$PWD/generated")"             /Fo"$(w "$OUT/obj/host_$stem.obj")" "$(w "$PWD/$h")" > "$OUT/host_$stem.log" 2>&1             && echo "OK   host/$h" || { echo "FAIL host/$h"; tail -5 "$OUT/host_$stem.log"; }
+-        "$VC/bin/Hostx64/x64/cl.exe" /nologo /c /EHsc /MD /O2 /W0 /std:c++20             /DNOMINMAX /DWIN32 /D_WINDOWS /DUNICODE /D_UNICODE /DSURREAL_CONSOLE=1 /D_WIN32_WINNT=0x0A00             /I "$(w "$PWD/src")" /I "$(w "$PWD/generated")"             /Fo"$(w "$OUT/obj/host_$stem.obj")" "$(w "$PWD/$h")" > "$OUT/host_$stem.log" 2>&1             && echo "OK   host/$h" || { echo "FAIL host/$h"; tail -5 "$OUT/host_$stem.log"; }
++        "$VC/bin/Hostx64/x64/cl.exe" /nologo /c /EHsc /MD /O2 /GL /arch:AVX /DNDEBUG /W0 /std:c++20             /DNOMINMAX /DWIN32 /D_WINDOWS /DUNICODE /D_UNICODE /DSURREAL_CONSOLE=1 /D_WIN32_WINNT=0x0A00             /I "$(w "$PWD/src")" /I "$(w "$PWD/generated")"             /Fo"$(w "$OUT/obj/host_$stem.obj")" "$(w "$PWD/$h")" > "$OUT/host_$stem.log" 2>&1             && echo "OK   host/$h" || { echo "FAIL host/$h"; tail -5 "$OUT/host_$stem.log"; }
      done
-@@ -179,6 +179,8 @@ cat >> "$OUT/link.rsp" <<EOF
+ fi
+ 
+ # --- engine entry point called by the UWP host -----------------------------------------------
+-"$VC/bin/Hostx64/x64/cl.exe" /nologo /c /EHsc /MD /O2 /W0 /std:c++20 /DNOMINMAX /DWIN32 /D_WINDOWS /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS /DSURREAL_CONSOLE=1 /DMINIMP3_NO_STDIO /DWINAPI_FAMILY=WINAPI_FAMILY_APP /D_WIN32_WINNT=0x0A00 $INC /Fo"$(w "$OUT/obj/host_engine_entry.obj")" "$(w "$PWD/src/engine_entry.cpp")" > "$OUT/host_engine_entry.log" 2>&1 && echo "OK   host/engine_entry.cpp" || { echo "FAIL host/engine_entry.cpp"; tail -5 "$OUT/host_engine_entry.log"; }
+-"$VC/bin/Hostx64/x64/cl.exe" /nologo /c /EHsc /MD /O2 /W0 /std:c++20 /DNOMINMAX /DWIN32 /D_WINDOWS /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS /DSURREAL_CONSOLE=1 /DMINIMP3_NO_STDIO /DWINAPI_FAMILY=WINAPI_FAMILY_APP /D_WIN32_WINNT=0x0A00 $INC /Fo"$(w "$OUT/obj/host_console_stubs.obj")" "$(w "$PWD/src/console_stubs.cpp")" > "$OUT/host_console_stubs.log" 2>&1 && echo "OK   host/console_stubs.cpp" || { echo "FAIL host/console_stubs.cpp"; tail -5 "$OUT/host_console_stubs.log"; }
++"$VC/bin/Hostx64/x64/cl.exe" /nologo /c /EHsc /MD /O2 /GL /arch:AVX /DNDEBUG /W0 /std:c++20 /DNOMINMAX /DWIN32 /D_WINDOWS /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS /DSURREAL_CONSOLE=1 /DMINIMP3_NO_STDIO /DWINAPI_FAMILY=WINAPI_FAMILY_APP /D_WIN32_WINNT=0x0A00 $INC /Fo"$(w "$OUT/obj/host_engine_entry.obj")" "$(w "$PWD/src/engine_entry.cpp")" > "$OUT/host_engine_entry.log" 2>&1 && echo "OK   host/engine_entry.cpp" || { echo "FAIL host/engine_entry.cpp"; tail -5 "$OUT/host_engine_entry.log"; }
++"$VC/bin/Hostx64/x64/cl.exe" /nologo /c /EHsc /MD /O2 /GL /arch:AVX /DNDEBUG /W0 /std:c++20 /DNOMINMAX /DWIN32 /D_WINDOWS /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS /DSURREAL_CONSOLE=1 /DMINIMP3_NO_STDIO /DWINAPI_FAMILY=WINAPI_FAMILY_APP /D_WIN32_WINNT=0x0A00 $INC /Fo"$(w "$OUT/obj/host_console_stubs.obj")" "$(w "$PWD/src/console_stubs.cpp")" > "$OUT/host_console_stubs.log" 2>&1 && echo "OK   host/console_stubs.cpp" || { echo "FAIL host/console_stubs.cpp"; tail -5 "$OUT/host_console_stubs.log"; }
+ 
+ echo "[link] linking SurrealUWP.exe"
+ : > "$OUT/link.rsp"
+@@ -178,7 +178,11 @@ cat >> "$OUT/link.rsp" <<EOF
+ /link
  /SUBSYSTEM:WINDOWS
  /MACHINE:x64
++/LTCG
++/OPT:REF
  /ENTRY:wWinMainCRTStartup
 +/STACK:16777216
 +/MAP:"$(cygpath -w "$OUT/SurrealUWP.map")"
  /EXPORT:DllGetActivationFactory
  d3d11.lib dxgi.lib d3dcompiler.lib dxguid.lib windowsapp.lib ole32.lib oleaut32.lib
  ws2_32.lib advapi32.lib xaudio2.lib
-@@ -192,4 +194,13 @@ grep -E "error LNK[0-9]+" "$OUT/link.log" 2>/dev/null | grep -v "unresolved exte
+@@ -192,4 +196,13 @@ grep -E "error LNK[0-9]+" "$OUT/link.log" 2>/dev/null | grep -v "unresolved exte
  # The packager reads out/SurrealUWP.exe
  mkdir -p "$PWD/out"
  cp "$OUT/SurrealUWP.exe" "$PWD/out/SurrealUWP.exe"
@@ -282308,21 +283347,133 @@ index 2ad4f5b..91a3f47 100644
          catch (winrt::hresult_error const& e)
          {
 diff --git a/uwp/src/engine_entry.cpp b/uwp/src/engine_entry.cpp
-index 474d721..3f35355 100644
+index 474d721..2d9c4e1 100644
 --- a/uwp/src/engine_entry.cpp
 +++ b/uwp/src/engine_entry.cpp
-@@ -3,6 +3,7 @@
+@@ -3,9 +3,16 @@
  // (Precomp.h drags in the whole engine).
  #include "Precomp.h"
  #include "GameApp.h"
 +#include "VM/Frame.h"
  
++#include <chrono>
++#include <condition_variable>
  #include <cstdio>
  #include <cwchar>
-@@ -41,6 +42,17 @@ extern "C" void SurrealStageLog(const char* msg)
++#include <mutex>
++#include <share.h>
++#include <string>
++#include <thread>
+ 
+ // Crash forensics: the console has no debugger, so every boot stage is appended
+ // to a file on the USB stick (E:), which can be read from the PC afterwards.
+@@ -18,29 +25,104 @@ extern "C" void SurrealSetStageLogPath(const wchar_t* path)
+ 	wcscpy_s(StageLogPath, path ? path : L"");
+ }
+ 
+-extern "C" void SurrealStageLog(const char* msg)
++namespace
+ {
+-	FILE* f = nullptr;
+-
+-	// The host hands over the package LocalState log, which is always writable and
+-	// readable over Device Portal. The USB stick is only a fallback, because E:\
+-	// writes depend on the file-system privacy toggle being granted.
+-	if (StageLogPath[0] != 0 && _wfopen_s(&f, StageLogPath, L"a") == 0 && f)
++	// Opening a file takes the console a good part of a frame, and the game says something many times a
++	// second. So the lines are collected here, and a thread of its own takes them to the disk.
++	struct StageLog
+ 	{
+-		fprintf(f, "%s\n", msg);
+-		fflush(f);
+-		fclose(f);
+-		return;
+-	}
++		std::timed_mutex Lock, Disk;
++		std::condition_variable_any More;
++		std::string Lines;
++		bool Started = false;
++
++		// Takes what is there to the disk. False when somebody else is at it for too long.
++		bool Write(int wait)
++		{
++			std::unique_lock<std::timed_mutex> disk(Disk, std::chrono::milliseconds(wait));
++			if (!disk.owns_lock())
++				return false;
++			std::string lines;
++			{
++				std::unique_lock<std::timed_mutex> hold(Lock, std::chrono::milliseconds(wait));
++				if (!hold.owns_lock())
++					return false;
++				lines.swap(Lines);
++			}
++			if (lines.empty())
++				return true;
++			// The host hands over the package LocalState log, which is always writable and
++			// readable over Device Portal. The USB stick is only a fallback, because USB
++			// writes depend on the file-system privacy toggle being granted.
++			FILE* f = StageLogPath[0] != 0 ? _wfsopen(StageLogPath, L"a", _SH_DENYNO) : nullptr;
++			if (!f)
++				f = _wfsopen(L"E:\\surreal-uwp-stage.log", L"a", _SH_DENYNO);
++			if (f)
++			{
++				fwrite(lines.data(), 1, lines.size(), f);
++				fclose(f);
++			}
++			return true;
++		}
+ 
+-	if (_wfopen_s(&f, L"E:\\surreal-uwp-stage.log", L"a") == 0 && f)
++		void Run()
++		{
++			while (true)
++			{
++				{
++					std::unique_lock<std::timed_mutex> hold(Lock);
++					More.wait(hold, [&] { return !Lines.empty(); });
++				}
++				Write(5000);
++				// A few times a second is soon enough. A crash takes the rest along itself.
++				std::this_thread::sleep_for(std::chrono::milliseconds(200));
++			}
++		}
++
++		void Add(const char* line)
++		{
++			std::unique_lock<std::timed_mutex> hold(Lock);
++			Lines += line;
++			Lines += '\n';
++			if (!Started)
++			{
++				Started = true;
++				std::thread([this] { Run(); }).detach();
++			}
++			More.notify_one();
++		}
++	};
++
++	// Never taken down: the last lines of a run come when everything else is gone already.
++	StageLog& Log()
+ 	{
+-		fprintf(f, "%s\n", msg);
+-		fflush(f);
+-		fclose(f);
++		static StageLog* log = new StageLog();
++		return *log;
  	}
  }
  
++extern "C" void SurrealStageLog(const char* msg)
++{
++	Log().Add(msg);
++}
++
++// Before a crash is written down, and before the log is copied or read
++extern "C" void SurrealStageLogFlush()
++{
++	Log().Write(300);
++}
++
 +// For the crash log: the game scripts that were running, innermost first.
 +extern "C" void SurrealCrashScripts(char* text, size_t size)
 +{
@@ -282337,7 +283488,7 @@ index 474d721..3f35355 100644
  extern "C" int SurrealConsoleMain()
  {
  	SurrealStageLog("entry: console main entered");
-@@ -55,8 +67,16 @@ extern "C" int SurrealConsoleMain()
+@@ -55,12 +137,21 @@ extern "C" int SurrealConsoleMain()
  	// arguments so play starts on the map rather than in Unreal's menu.
  	Array<std::string> args;
  	args.push_back("SurrealEngine");
@@ -282356,12 +283507,17 @@ index 474d721..3f35355 100644
  	args.push_back("--noentrymap");
  	SurrealStageLog("entry: calling GameApp::main");
  
+ 	int result = app.main(args);
+ 	SurrealStageLog("engine_entry: GameApp::main returned");
++	SurrealStageLogFlush();
+ 	return result;
+ }
 diff --git a/uwp/src/ftp_sync.cpp b/uwp/src/ftp_sync.cpp
 new file mode 100644
-index 0000000..de30f74
+index 0000000..6a2cebd
 --- /dev/null
 +++ b/uwp/src/ftp_sync.cpp
-@@ -0,0 +1,944 @@
+@@ -0,0 +1,961 @@
 +// Startup game-folder picker: USB (read in place) or FTP (copied into LocalState).
 +// The FTP address and login are typed in the app and kept in LocalState\server.txt.
 +#include <winsock2.h>
@@ -282401,6 +283557,8 @@ index 0000000..de30f74
 +#include "../../src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/HostApp.h"
 +#include <deque>
 +#include <winrt/Windows.ApplicationModel.Core.h>
++extern "C" void SurrealStageLogFlush();
++
 +namespace fs = std::filesystem;
 +
 +namespace {
@@ -283009,6 +284167,7 @@ index 0000000..de30f74
 +}
 +
 +void copyLog(fs::path root) {
++    SurrealStageLogFlush();
 +    const std::string log = tail(root / L"surreal-uwp.log", 4u << 20);
 +    SYSTEMTIME t; GetLocalTime(&t);
 +    char name[64];
@@ -283114,10 +284273,24 @@ index 0000000..de30f74
 +bool EndedBadly() { return g_endedBadly; }
 +std::string LastCrash() { return g_lastCrash; }
 +
++// The console gives a program in developer mode less of everything unless it is set to be a game. An
++// app may use one gigabyte of memory, a game five.
++int FullPower() {
++    try {
++        const uint64_t limit = winrt::Windows::System::MemoryManager::AppMemoryUsageLimit();
++        return limit == 0 ? -1 : limit > (2ull << 30) ? 1 : 0;
++    }
++    catch (...) { return -1; }
++}
++
 +// Only when somebody asks, as making a second graphics device takes a moment.
 +std::string GraphicsReport() {
 +    std::string report;
 +    const auto line = [&](const std::string& text) { report += text + "\n"; };
++    const int power = FullPower();
++    line(power == 1 ? "This program runs as a game: it may use all of the console." :
++        power == 0 ? "This program runs as an app, with less than half of the graphics chip. In Dev Home, choose it, press View, open its details and set App type to Game." :
++        "Whether this program runs as an app or as a game is not known.");
 +    try {
 +        winrt::com_ptr<IDXGIFactory1> factory;
 +        winrt::check_hresult(CreateDXGIFactory1(__uuidof(IDXGIFactory1), factory.put_void()));
@@ -283606,7 +284779,7 @@ index 0000000..cc752c8
 +
 +}
 diff --git a/uwp/src/main.cpp b/uwp/src/main.cpp
-index d6ca6ce..d34ff8a 100644
+index d6ca6ce..8f447c3 100644
 --- a/uwp/src/main.cpp
 +++ b/uwp/src/main.cpp
 @@ -1,6 +1,10 @@
@@ -283620,11 +284793,23 @@ index d6ca6ce..d34ff8a 100644
  #include <fstream>
  #include <string>
  #include <winrt/Windows.Storage.h>
-@@ -31,9 +35,103 @@ static void LogStartup(const std::wstring& msg)
+@@ -31,10 +35,117 @@ static void LogStartup(const std::wstring& msg)
      }
  }
  
 +extern "C" void SurrealCrashScripts(char* text, size_t size);
++extern "C" void SurrealStageLogFlush();
++
++static void TryFlushLog()
++{
++    __try
++    {
++        SurrealStageLogFlush();
++    }
++    __except (EXCEPTION_EXECUTE_HANDLER)
++    {
++    }
++}
 +
 +static bool TryCrashScripts(char* text, size_t size)
 +{
@@ -283723,9 +284908,11 @@ index d6ca6ce..d34ff8a 100644
 -static LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info)
 +static void Describe(EXCEPTION_POINTERS* info, const wchar_t* what)
  {
++    TryFlushLog();
      auto record = info ? info->ExceptionRecord : nullptr;
      const DWORD code = record ? record->ExceptionCode : 0u;
-@@ -58,25 +156,105 @@ static LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info)
+     void* address = record ? record->ExceptionAddress : nullptr;
+@@ -58,25 +169,105 @@ static LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info)
      if (record && code == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2)
      {
          swprintf_s(buffer,
@@ -283760,9 +284947,9 @@ index d6ca6ce..d34ff8a 100644
 +static LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info)
 +{
 +    Describe(info, L"CRASH");
-+    return EXCEPTION_EXECUTE_HANDLER;
-+}
-+
+     return EXCEPTION_EXECUTE_HANDLER;
+ }
+ 
 +// The engine caught this one: something skipped its turn and the game goes on.
 +extern "C" void SurrealLogFault(EXCEPTION_POINTERS* info)
 +{
@@ -283772,9 +284959,9 @@ index d6ca6ce..d34ff8a 100644
 +static LONG DescribeOnly(EXCEPTION_POINTERS* info)
 +{
 +    Describe(info, L"CRASH");
-     return EXCEPTION_EXECUTE_HANDLER;
- }
- 
++    return EXCEPTION_EXECUTE_HANDLER;
++}
++
 +static void DescribeHere()
 +{
 +    __try
