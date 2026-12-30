@@ -101,10 +101,10 @@ index 372b761..847fcef 100644
  
  Level geometry is lit the way the original engine lights it. At load, the zone's ambient plus every
 diff --git a/src/SurrealEngine/CMakeLists.txt b/src/SurrealEngine/CMakeLists.txt
-index 2108c3d..0af3d86 100644
+index 2108c3d..2b60d44 100644
 --- a/src/SurrealEngine/CMakeLists.txt
 +++ b/src/SurrealEngine/CMakeLists.txt
-@@ -40,6 +40,29 @@ set(SURREALCOMMON_SOURCES
+@@ -40,6 +40,39 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/DebuggerApp.h
  	SurrealEngine/Engine.cpp
  	SurrealEngine/UI/ConsoleOverlay/MenuFont.cpp
@@ -117,6 +117,16 @@ index 2108c3d..0af3d86 100644
 +	SurrealEngine/UI/ConsoleMenu/Campaigns.cpp
 +	SurrealEngine/UI/ConsoleMenu/Campaigns.h
 +	SurrealEngine/UI/ConsoleMenu/Balance.cpp
++	SurrealEngine/UI/ConsoleMenu/Commands.cpp
++	SurrealEngine/UI/ConsoleMenu/Commands.h
++	SurrealEngine/UI/ConsoleMenu/ConsolePage.cpp
++	SurrealEngine/UI/ConsoleMenu/HostApp.h
++	SurrealEngine/UI/ConsoleMenu/InventoryPage.cpp
++	SurrealEngine/UI/ConsoleMenu/MenuPage.h
++	SurrealEngine/UI/ConsoleMenu/ModSets.cpp
++	SurrealEngine/UI/ConsoleMenu/ToolPages.cpp
++	SurrealEngine/UI/ConsoleOverlay/MenuParts.cpp
++	SurrealEngine/UI/ConsoleOverlay/MenuParts.h
 +	SurrealEngine/UI/ConsoleMenu/Balance.h
 +	SurrealEngine/UI/ConsoleMenu/ComeBack.cpp
 +	SurrealEngine/UI/ConsoleMenu/ComeBack.h
@@ -134,7 +144,7 @@ index 2108c3d..0af3d86 100644
  	SurrealEngine/Engine.h
  	SurrealEngine/GameFolder.cpp
  	SurrealEngine/GameFolder.h
-@@ -54,6 +77,10 @@ set(SURREALCOMMON_SOURCES
+@@ -54,6 +87,10 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Utils/Convert.cpp
  	SurrealEngine/Utils/Convert.h
  	SurrealEngine/Utils/Exception.cpp
@@ -145,7 +155,7 @@ index 2108c3d..0af3d86 100644
  	SurrealEngine/Utils/Exception.h
  	SurrealEngine/Utils/File.cpp
  	SurrealEngine/Utils/File.h
-@@ -125,6 +152,7 @@ set(SURREALCOMMON_SOURCES
+@@ -125,6 +162,7 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Render/VisibleCorona.cpp
  	SurrealEngine/Render/VisibleCorona.h
  	SurrealEngine/Render/VisibleDecal.cpp
@@ -153,7 +163,7 @@ index 2108c3d..0af3d86 100644
  	SurrealEngine/Render/VisibleDecal.h
  	SurrealEngine/Render/VisibleFrame.cpp
  	SurrealEngine/Render/VisibleFrame.h
-@@ -145,6 +173,10 @@ set(SURREALCOMMON_SOURCES
+@@ -145,6 +183,10 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Render/BspClipper.cpp
  	SurrealEngine/Render/BspClipper.h
  	SurrealEngine/VM/NativeFunc.cpp
@@ -164,7 +174,7 @@ index 2108c3d..0af3d86 100644
  	SurrealEngine/VM/Frame.cpp
  	SurrealEngine/VM/ExpressionValue.h
  	SurrealEngine/VM/StructValue.h
-@@ -202,6 +234,8 @@ set(SURREALCOMMON_SOURCES
+@@ -202,6 +244,8 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Native/NScriptedTexture.cpp
  	SurrealEngine/Native/NPawn.cpp
  	SurrealEngine/Native/NGameInfo.h
@@ -173,7 +183,7 @@ index 2108c3d..0af3d86 100644
  	SurrealEngine/Native/NGameInfo.cpp
  	SurrealEngine/Native/NStatLogFile.h
  	SurrealEngine/Native/NWarpZoneInfo.cpp
-@@ -795,6 +829,12 @@ set(SURREALCOMMON_SOURCES
+@@ -795,6 +839,12 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Light/LightActorTree.h
  	SurrealEngine/Light/LightEffect.cpp
  	SurrealEngine/Light/LightEffect.h
@@ -317,10 +327,10 @@ index c643f8b..dcafc97 100644
  	std::function<void(const std::string&)> writeOutput;
  };
 diff --git a/src/SurrealEngine/SurrealEngine/Engine.cpp b/src/SurrealEngine/SurrealEngine/Engine.cpp
-index 17a4a6d..f5266ef 100644
+index 17a4a6d..8c699cd 100644
 --- a/src/SurrealEngine/SurrealEngine/Engine.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Engine.cpp
-@@ -10,9 +10,26 @@ extern "C" void SurrealStageLog(const char* msg);
+@@ -10,9 +10,29 @@ extern "C" void SurrealStageLog(const char* msg);
  #include "Utils/File.h"
  #include "Utils/StrTools.h"
  #include "Utils/SHA1Sum.h"
@@ -338,6 +348,9 @@ index 17a4a6d..f5266ef 100644
 +#include "UI/ConsoleMenu/PlayerCharacter.h"
 +#include "UI/ConsoleMenu/Campaigns.h"
 +#include "UI/ConsoleMenu/Balance.h"
++#include "UI/ConsoleOverlay/MenuParts.h"
++#include "UI/ConsoleMenu/MenuPage.h"
++#include "UI/ConsoleMenu/HostApp.h"
 +#include "UI/ConsoleMenu/ComeBack.h"
 +#include "UI/ConsoleMenu/Mods.h"
 +#include "UI/ConsoleOverlay/ShopList.h"
@@ -347,7 +360,7 @@ index 17a4a6d..f5266ef 100644
  #include "Package/PackageManager.h"
  #include "Package/ObjectStream.h"
  #include "Packages/Core/UClass.h"
-@@ -29,6 +46,7 @@ extern "C" void SurrealStageLog(const char* msg);
+@@ -29,6 +49,7 @@ extern "C" void SurrealStageLog(const char* msg);
  #include "Packages/Engine/Actors/UActor.h"
  #include "Packages/Engine/Actors/UHUD.h"
  #include "Packages/Engine/Actors/Inventory/UWeapon.h"
@@ -355,7 +368,7 @@ index 17a4a6d..f5266ef 100644
  #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
  #include "Packages/Engine/Actors/Info/ULevelInfo.h"
  #include "Packages/Engine/Actors/Info/UGameInfo.h"
-@@ -71,11 +89,1095 @@ extern "C" void SurrealStageLog(const char* msg);
+@@ -71,11 +92,1095 @@ extern "C" void SurrealStageLog(const char* msg);
  #include "VM/ScriptCall.h"
  #include "Video/VideoPlayer.h"
  #include "Utils/Convert.h"
@@ -369,7 +382,6 @@ index 17a4a6d..f5266ef 100644
 +#include <sstream>
 +#if defined(SURREAL_CONSOLE)
 +extern Engine* engine;
-+std::string SurrealTypeCommand();
 +void SurrealAskLauncher(const char* what);
 +namespace
 +{
@@ -384,6 +396,7 @@ index 17a4a6d..f5266ef 100644
 +	bool shopPrevHeld = true, shopNextHeld = true, shopAmmoHeld = true;	// buttons already down when it opened
 +	bool shopButtonHeld = false;
 +	int settingsTab = 0;
++	float menuElapsed = 0.0f;
 +	bool consoleShowFps = false;
 +	const char* const SettingsTabs[] = { "Graphics", "Effects", "Controls", "Game", "Rates", "Player", "HUD", "Sound" };
 +	int shopWallet = -1;
@@ -1451,7 +1464,7 @@ index 17a4a6d..f5266ef 100644
  Engine::Engine(GameLaunchInfo launchinfo) : LaunchInfo(launchinfo)
  {
  	engine = this;
-@@ -200,8 +1302,8 @@ void Engine::Run()
+@@ -200,8 +1305,8 @@ void Engine::Run()
  	consoleGamepad.SetStickDeadzone(consoleMenuDeadzone);
  	consoleAutoSwitch = IniBool("SurrealConsole", "AutoSwitch", true);
  	consoleCrosshair = IniBool("SurrealConsole", "Crosshair", true);
@@ -1462,7 +1475,7 @@ index 17a4a6d..f5266ef 100644
  	consoleCrosshairStyle = atoi(packages->GetIniValue("user", "SurrealConsole", "CrosshairStyle", "0").c_str());
  	if (consoleCrosshairStyle < 0 || consoleCrosshairStyle > 5)
  		consoleCrosshairStyle = 0;
-@@ -231,6 +1333,64 @@ void Engine::Run()
+@@ -231,6 +1336,65 @@ void Engine::Run()
  	if (RenderDevice* device = window->GetRenderDevice())
  	{
  		device->PostProcess = consolePostProcess;
@@ -1514,6 +1527,7 @@ index 17a4a6d..f5266ef 100644
 +		ComeBack::Enabled = IniBool("SurrealConsole", "ComeBack", true);
 +		Balance::KeepDesign = IniBool("SurrealConsole", "KeepDesign", true);
 +		autosaveMode = std::clamp(iniNumber("Autosave", 2), 0, 2);
++		MenuPainter::Look = std::clamp(iniNumber("MenuLook", 0), 0, MenuPainter::Looks - 1);
 +		const std::vector<std::string> amount = ReadModLines("extra-monsters.txt");
 +		enemyAmount = amount.empty() ? 0 : std::clamp(std::atoi(amount[0].c_str()), 0, 300);
 +		// Older versions wrote a step from 0 to 3.
@@ -1527,7 +1541,7 @@ index 17a4a6d..f5266ef 100644
  
  		// Withdrawn, with nothing on the settings page to reach them: live level lighting never
  		// matched the baked look, and the screen-space gather lit 0.3 percent of a frame because a
-@@ -260,12 +1420,13 @@ void Engine::Run()
+@@ -260,12 +1424,13 @@ void Engine::Run()
  
  	STAGE("stage: loading map");
  	if (LaunchInfo.url.empty())
@@ -1546,7 +1560,7 @@ index 17a4a6d..f5266ef 100644
  
  	auto objprop = GC::Alloc<UObjectProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
  	auto vecprop = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
-@@ -286,9 +1447,14 @@ void Engine::Run()
+@@ -286,9 +1451,14 @@ void Engine::Run()
  		// Check if there is a new map to load (next level, saved game etc.): load it if that's the case
  
  		// Tick everything
@@ -1563,7 +1577,7 @@ index 17a4a6d..f5266ef 100644
  		float realTimeElapsed = CalcTimeElapsed();
  		// A stall is otherwise invisible in the log: name it so a report of "mini freezes" can
  		// be matched against the frame that caused it.
-@@ -300,6 +1466,11 @@ void Engine::Run()
+@@ -300,6 +1470,11 @@ void Engine::Run()
  		float entryLevelElapsed = EntryLevel ? realTimeElapsed * clamp(EntryLevelInfo->TimeDilation() * currentZoneTimeDilation, 0.0025f, 25.0f) : 0.0f;
  		float levelElapsed = realTimeElapsed * clamp(LevelInfo->TimeDilation() * currentZoneTimeDilation, 0.0025f, 25.0f);
  
@@ -1575,7 +1589,7 @@ index 17a4a6d..f5266ef 100644
  		TotalTime += realTimeElapsed;
  
  		if (EntryLevel && EntryLevel != Level)
-@@ -338,7 +1509,10 @@ void Engine::Run()
+@@ -338,7 +1513,10 @@ void Engine::Run()
  
  		if (EntryLevel && EntryLevel != Level)
  			EntryLevel->Tick(entryLevelElapsed, m_GamePaused);
@@ -1586,7 +1600,7 @@ index 17a4a6d..f5266ef 100644
  
  		// Pawn and HUD settings (auto switch, crosshair, FOV) can only be written once
  		// those objects exist, and they are recreated by travel and by save loads.
-@@ -365,10 +1539,13 @@ void Engine::Run()
+@@ -365,10 +1543,13 @@ void Engine::Run()
  				});
  		}
  
@@ -1600,7 +1614,7 @@ index 17a4a6d..f5266ef 100644
  
  		// Save the game if there is a request for it
  		if (SaveGameInfo.SaveGameSlot != DONT_SAVE_GAME)
-@@ -398,18 +1575,14 @@ void Engine::Run()
+@@ -398,18 +1579,14 @@ void Engine::Run()
  					ClientTravelInfo.TravelType = ETravelType::TRAVEL_Relative;
  					pendingInventoryTravel.clear();
  					BeginLoadingScreen(MapLabelFromURL(LevelInfo->URL.Map));
@@ -1621,7 +1635,7 @@ index 17a4a6d..f5266ef 100644
  				}
  				else
  				{
-@@ -417,9 +1590,7 @@ void Engine::Run()
+@@ -417,9 +1594,7 @@ void Engine::Run()
  					ClientTravelInfo.TravelType = ETravelType::TRAVEL_Absolute;
  					pendingInventoryTravel.clear();
  					BeginLoadingScreen(MapLabelFromURL(UnrealURL(LevelInfo->URL, LevelInfo->NextURL()).Map));
@@ -1632,7 +1646,7 @@ index 17a4a6d..f5266ef 100644
  				}
  			}
  		}
-@@ -427,9 +1598,7 @@ void Engine::Run()
+@@ -427,9 +1602,7 @@ void Engine::Run()
  		if (ClientTravelInfo.URL.HasOption("restart"))
  		{
  			BeginLoadingScreen(MapLabelFromURL(LevelInfo->URL.Map));
@@ -1643,7 +1657,7 @@ index 17a4a6d..f5266ef 100644
  		}
  
  		if (ClientTravelInfo.URL.HasOption("load"))
-@@ -453,9 +1622,7 @@ void Engine::Run()
+@@ -453,9 +1626,7 @@ void Engine::Run()
  			else
  				pendingInventoryTravel.clear();
  			BeginLoadingScreen(MapLabelFromURL(url.Map));
@@ -1654,7 +1668,7 @@ index 17a4a6d..f5266ef 100644
  		}
  
  		if (ClientTravelInfo.TravelToEntryLevel)
-@@ -812,6 +1979,11 @@ void Engine::ClientTravel(const std::string& newURL, ETravelType travelType, boo
+@@ -812,6 +1983,11 @@ void Engine::ClientTravel(const std::string& newURL, ETravelType travelType, boo
  		return;
  	}
  
@@ -1666,7 +1680,7 @@ index 17a4a6d..f5266ef 100644
  	// If the URL doesn't contain the player info, add them here.
  	// As they have to persist somehow
  	for (std::string optionKey : { "Name", "Class", "team", "skin", "Face", "Voice", "OverrideClass" })
-@@ -874,6 +2046,8 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
+@@ -874,6 +2050,8 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
  
  	if (!teleporterTag.empty())
  		url.Portal = teleporterTag;
@@ -1675,7 +1689,7 @@ index 17a4a6d..f5266ef 100644
  	for (std::string optionKey : { "Name", "Class", "team", "skin", "Face", "Voice", "OverrideClass" })
  	{
  		url.Options.push_back(optionKey + "=" + packages->GetIniValue("user", "DefaultPlayer", optionKey));
-@@ -881,6 +2055,36 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
+@@ -881,6 +2059,36 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
  	return url;
  }
  
@@ -1712,7 +1726,7 @@ index 17a4a6d..f5266ef 100644
  void Engine::LoadEntryMap()
  {
  	// The entry map is the map you see in the game when no other map is playing. For example when disconnected from a server. It is always loaded and running.
-@@ -899,6 +2103,11 @@ void Engine::LoadEntryMap()
+@@ -899,6 +2107,11 @@ void Engine::LoadEntryMap()
  
  void Engine::UnloadMap()
  {
@@ -1724,7 +1738,7 @@ index 17a4a6d..f5266ef 100644
  	if (LevelPackage && LevelPackage != EntryLevelPackage)
  		packages->UnloadPackage(LevelPackage);
  
-@@ -913,8 +2122,19 @@ void Engine::UnloadMap()
+@@ -913,8 +2126,19 @@ void Engine::UnloadMap()
  	// GC::Collect();
  }
  
@@ -1745,7 +1759,7 @@ index 17a4a6d..f5266ef 100644
  	ClientTravelInfo.URL.Clear();
  
  	if (Level)
-@@ -998,7 +2218,7 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
+@@ -998,7 +2222,7 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
  		// Note: the events may spawn actors. We can't use iterators here.
  		// Spawned objects must be initialized twice.
  		// DX breaks if SetInitialState isn't called a second time on the spawned inventory after DeusExCarcass.PostBeginPlay finishes.
@@ -1754,7 +1768,7 @@ index 17a4a6d..f5266ef 100644
  		for (size_t i = 0; i < Level->Actors.size(); i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::BeginPlay); }
  		for (size_t i = 0; i < Level->Actors.size(); i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::PostBeginPlay); }
  		for (size_t i = 0; i < Level->Actors.size(); i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::SetInitialState); }
-@@ -1020,6 +2240,13 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
+@@ -1020,6 +2244,13 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
  {
  	ClientTravelInfo.URL.Clear();
  	pendingInventoryTravel.clear(); // Loading a save is not a map switch - nothing to carry over
@@ -1768,7 +1782,7 @@ index 17a4a6d..f5266ef 100644
  
  	if (Level)
  		CallEvent(console, EventName::NotifyLevelChange);
-@@ -1071,6 +2298,9 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
+@@ -1071,6 +2302,9 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
  	GameInfo = UObject::Cast<UGameInfo>(LevelInfo->Game());
  	if (!GameInfo)
  		Exception::Throw("Save file has no GameInfo actor for " + LevelPackage->GetPackageName().ToString() + "!");
@@ -1778,7 +1792,7 @@ index 17a4a6d..f5266ef 100644
  }
  
  void Engine::PossessSavedPlayer()
-@@ -1108,6 +2338,11 @@ void Engine::PossessSavedPlayer()
+@@ -1108,6 +2342,11 @@ void Engine::PossessSavedPlayer()
  	viewport->Actor()->Player() = viewport;
  	CallEvent(viewport->Actor(), EventName::Possess);
  
@@ -1790,7 +1804,7 @@ index 17a4a6d..f5266ef 100644
  	render->OnMapLoaded();
  }
  
-@@ -1834,6 +3069,40 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1834,6 +3073,40 @@ void Engine::UpdateInput(float timeElapsed)
  
  	ConsoleGamepadState pad = consoleGamepad.Poll(timeElapsed);
  
@@ -1831,7 +1845,7 @@ index 17a4a6d..f5266ef 100644
  	if (padInputDelay > 0.0f)
  		padInputDelay = std::max(0.0f, padInputDelay - timeElapsed);
  
-@@ -1843,6 +3112,14 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1843,6 +3116,30 @@ void Engine::UpdateInput(float timeElapsed)
  	if (m_GamePaused || padInputDelay > 0.0f)
  		ReleaseGamepadGameplay();
  
@@ -1843,10 +1857,26 @@ index 17a4a6d..f5266ef 100644
 +		return;
 +	}
 +
++#if defined(SURREAL_CONSOLE)
++	// After a crash, once: where to go on, before anything else
++	static float sinceStart = 0.0f;
++	static bool askedAboutCrash = false;
++	menuElapsed = timeElapsed;
++	if (!askedAboutCrash && (sinceStart += timeElapsed) > 1.5f && viewport->Actor() && !consoleOverlayVisible)
++	{
++		askedAboutCrash = true;
++		if (HostApp::EndedBadly())
++		{
++			OpenConsoleOverlay();
++			OpenOwnPage(MenuPage::AfterCrash(), 0);
++		}
++	}
++#endif
++
  	if (consoleOverlayVisible)
  	{
  		// The console overlay owns the pad while it is up; the game is paused behind it.
-@@ -1859,6 +3136,13 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1859,6 +3156,13 @@ void Engine::UpdateInput(float timeElapsed)
  
  	if (pad.Start)
  	{
@@ -1860,7 +1890,7 @@ index 17a4a6d..f5266ef 100644
  		OpenConsoleMenu();
  		return;
  	}
-@@ -1866,6 +3150,54 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1866,6 +3170,54 @@ void Engine::UpdateInput(float timeElapsed)
  	if (!viewport->Actor())
  		return;
  
@@ -1915,7 +1945,7 @@ index 17a4a6d..f5266ef 100644
  	for (auto& it : activeInputButtons)
  		viewport->Actor()->SetBool(it.first, true);
  	for (auto& it : activeInputAxes)
-@@ -1880,8 +3212,33 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1880,8 +3232,33 @@ void Engine::UpdateInput(float timeElapsed)
  		}
  	}
  
@@ -1950,7 +1980,7 @@ index 17a4a6d..f5266ef 100644
  }
  
  void Engine::ReleaseGamepadGameplay()
-@@ -1923,7 +3280,114 @@ void Engine::ReleaseGamepadGameplay()
+@@ -1923,7 +3300,114 @@ void Engine::ReleaseGamepadGameplay()
  	release(padNextItemDown, IK_RightBracket);
  	release(padUseItemDown, IK_Enter);
  	release(padTranslatorDown, IK_F2);
@@ -2065,7 +2095,7 @@ index 17a4a6d..f5266ef 100644
  
  void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
  {
-@@ -1987,10 +3451,15 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
+@@ -1987,10 +3471,15 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
  	// bInvertMouse is the game's setting and its look code flips the axis itself.
  	const float lookScale = std::max(0.1f, consoleMenuMouseSensitivity / 5.0f);
  	const float invert = consoleInvertLook ? -1.0f : 1.0f;
@@ -2084,7 +2114,7 @@ index 17a4a6d..f5266ef 100644
  		padWroteLook = true;
  	}
  	else if (padWroteLook)
-@@ -2008,33 +3477,49 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
+@@ -2008,33 +3497,49 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
  	// Buttons go through the normal keybinding path, so the game's own binds apply.
  	// Every edge is logged: a button that acts as two things at once is otherwise
  	// indistinguishable from a stray binding elsewhere in the input stack.
@@ -2145,7 +2175,7 @@ index 17a4a6d..f5266ef 100644
  
  	// Firing: a short pulse per trigger press, plus a steady level while a trigger is held.
  	// The pulse alone meant a held trigger rumbled once (and a charge shot, which fires
-@@ -2334,9 +3819,9 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
+@@ -2334,9 +3839,9 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
  			else
  				delta *= 16;
  
@@ -2157,7 +2187,108 @@ index 17a4a6d..f5266ef 100644
  				if (it != inputAliases.end())
  				{
  					InputCommand(it->second, key, delta);
-@@ -2528,6 +4013,7 @@ void Engine::OpenConsoleMenu()
+@@ -2380,9 +3885,50 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
+ 	}
+ }
+ 
++// Who gets to hear a command: the player first, then what belongs to him, and the game last.
++std::vector<UObject*> Engine::CommandTargets()
++{
++	std::vector<UObject*> targets;
++	UPlayerPawn* player = viewport ? viewport->Actor() : nullptr;
++	if (player)
++	{
++		targets.push_back(player);
++		if (player->Weapon())
++			targets.push_back(player->Weapon());
++		if (player->myHUD())
++			targets.push_back(player->myHUD());
++	}
++	if (console)
++		targets.push_back(console);
++	if (LevelInfo && LevelInfo->Game())
++		targets.push_back(LevelInfo->Game());
++	return targets;
++}
++
++// "Skaarj" is enough for a class of the game; those of mods need their package in front.
++static UClass* ClassForCommand(const std::string& name)
++{
++	if (name.find('.') != std::string::npos)
++		return engine->packages->FindClass(name);
++	for (const char* package : { "UnrealShare", "UnrealI", "Engine", "UPak" })
++	{
++		if (!engine->packages->HasPackage(package))
++			continue;
++		try
++		{
++			if (UClass* cls = engine->packages->FindClass(std::string(package) + "." + name))
++				return cls;
++		}
++		catch (const std::exception&)
++		{
++		}
++	}
++	return nullptr;
++}
++
+ bool Engine::ExecCommand(const Array<std::string>& args)
+ {
+-	for (UObject* target : { static_cast<UObject*>(viewport->Actor()), static_cast<UObject*>(console) })
++	for (UObject* target : CommandTargets())
+ 	{
+ 		if (!target)
+ 			continue;
+@@ -2406,16 +3952,38 @@ bool Engine::ExecCommand(const Array<std::string>& args)
+ 
+ 				if (argindex + 1 < args.size())
+ 				{
+-					const std::string& arg = args[1 + argindex];
++					std::string arg = args[1 + argindex];
++					// The last text takes the rest of the line, or only one word could be said.
++					bool last = true;
++					for (UField* later = field->Next; later; later = later->Next)
++					{
++						UProperty* other = UObject::TryCast<UProperty>(later);
++						last = last && !(other && AllFlags(other->PropFlags, PropertyFlags::Parm) && !AllFlags(other->PropFlags, PropertyFlags::ReturnParm));
++					}
++					if (last && prop->ValueType == ExpressionValueType::ValueString)
++					{
++						for (size_t i = argindex + 2; i < args.size(); i++)
++							arg += " " + args[i];
++						if (arg.size() >= 2 && arg.front() == '"' && arg.back() == '"')
++							arg = arg.substr(1, arg.size() - 2);
++					}
+ 					switch (prop->ValueType)
+ 					{
+ 					case ExpressionValueType::Nothing: vmArgs.push_back(ExpressionValue::NothingValue()); break;
+ 					case ExpressionValueType::ValueByte: vmArgs.push_back(ExpressionValue::ByteValue(std::atoi(arg.c_str()))); break;
+ 					case ExpressionValueType::ValueInt: vmArgs.push_back(ExpressionValue::IntValue(std::atoi(arg.c_str()))); break;
+-					case ExpressionValueType::ValueBool: vmArgs.push_back(ExpressionValue::BoolValue(arg == "1" || arg == "true")); break;
++					case ExpressionValueType::ValueBool: vmArgs.push_back(ExpressionValue::BoolValue(arg == "1" || StrTools::equals_ignore_case(arg, "true") || StrTools::equals_ignore_case(arg, "on"))); break;
+ 					case ExpressionValueType::ValueFloat: vmArgs.push_back(ExpressionValue::FloatValue((float)std::atof(arg.c_str()))); break;
+ 					case ExpressionValueType::ValueString: vmArgs.push_back(ExpressionValue::StringValue(arg)); break;
+ 					case ExpressionValueType::ValueName: vmArgs.push_back(ExpressionValue::NameValue(arg)); break;
++					case ExpressionValueType::ValueObject:
++					{
++						UClass* cls = ClassForCommand(arg);
++						if (!cls)
++							LogMessage("There is no class " + arg);
++						vmArgs.push_back(ExpressionValue::ObjectValue(cls));
++						break;
++					}
+ 					default: LogMessage("Unsupported value type found in Engine.ExecCommand"); return false;
+ 					}
+ 				}
+@@ -2434,6 +4002,7 @@ bool Engine::ExecCommand(const Array<std::string>& args)
+ 					case ExpressionValueType::ValueFloat: vmArgs.push_back(ExpressionValue::FloatValue(0.0f)); break;
+ 					case ExpressionValueType::ValueString: vmArgs.push_back(ExpressionValue::StringValue({})); break;
+ 					case ExpressionValueType::ValueName: vmArgs.push_back(ExpressionValue::NameValue({})); break;
++					case ExpressionValueType::ValueObject: vmArgs.push_back(ExpressionValue::ObjectValue(nullptr)); break;
+ 					default: LogMessage("Unsupported value type found in Engine.ExecCommand"); return false;
+ 					}
+ 				}
+@@ -2528,6 +4097,7 @@ void Engine::OpenConsoleMenu()
  {
  #if defined(SURREAL_CONSOLE)
  	OpenConsoleOverlay();
@@ -2165,7 +2296,7 @@ index 17a4a6d..f5266ef 100644
  	return;
  #else
  	if (consoleMenu || consoleMenuVisible)
-@@ -2578,15 +4064,159 @@ namespace
+@@ -2578,7 +4148,53 @@ namespace
  		MusicVolume = 15,
  		SoundVolume = 16,
  		Back = 18,
@@ -2215,18 +2346,15 @@ index 17a4a6d..f5266ef 100644
 +		GunsNew = 62,
 +		GunsStock = 63,
 +		ComeBack = 64,
-+		KeepDesign = 65
++		KeepDesign = 65,
++		MenuLook = 66
  	};
  
  	// Fixed number of writable slots; the load page lists only the ones that exist.
- 	const int MaxSaveSlots = 8;
+@@ -2589,6 +4205,115 @@ namespace
+ 		return value ? "On" : "Off";
+ 	}
  
--	std::string OnOff(bool value)
-+	std::string OnOff(bool value)
-+	{
-+		return value ? "On" : "Off";
-+	}
-+
 +	// The sliders of the Rates page
 +	struct RateSwitch { int* Value = nullptr; int Most = 100, Step = 5; const char* Name = nullptr; };
 +	RateSwitch FindRate(ConsoleOverlaySetting setting)
@@ -2268,6 +2396,16 @@ index 17a4a6d..f5266ef 100644
 +		case ConsoleOverlaySetting::StickResponse: return { &AimHelper::Curve, 3, "StickResponse" };
 +		default: return {};
 +		}
++	}
++
++	// The next look of the menus that this copy of the game has pictures for
++	int NextLook(int direction)
++	{
++		int look = MenuPainter::Look;
++		do
++			look = (look + direction + MenuPainter::Looks) % MenuPainter::Looks;
++		while (!MenuPainter::HasLook(look));
++		return look;
 +	}
 +
 +	// The effects that are simply on or off, and the names they are saved under.
@@ -2317,30 +2455,47 @@ index 17a4a6d..f5266ef 100644
 +	}
 +
 +	std::vector<Engine::SaveSlot> SavesByAge()
- 	{
--		return value ? "On" : "Off";
++	{
 +		std::vector<Engine::SaveSlot> saves = engine->CollectSaveSlots();
 +		std::stable_sort(saves.begin(), saves.end(), [](const Engine::SaveSlot& a, const Engine::SaveSlot& b)
 +		{
 +			return std::atoll(SaveValue("Time", a.Slot).c_str()) > std::atoll(SaveValue("Time", b.Slot).c_str());
 +		});
 +		return saves;
- 	}
- 
++	}
++
  	// The engine stores volumes as 0..255; ten steps is what a stick can pick on a pad.
-@@ -2627,15 +4257,82 @@ void Engine::BuildConsoleOverlayPage()
- 
- 	if (consoleOverlayPage == ConsoleOverlayPage::Root)
+ 	std::string VolumeLabel(int volume)
  	{
--		addItem("Resume", 0);
--		// The flyover the app boots into is a cutscene with no player control, so New game is the
--		// only route into a level - and it asks for a difficulty before it starts.
--		addItem(Level ? "New game" : "Start game", 1);
--		// Save and load next: checking a control change means getting back to the same spot.
--		addItem("Save game", 2);
--		addItem("Load game", 3);
--		addItem("Settings", 4);
--		addItem("Quit to dashboard", 5);
+@@ -2611,31 +4336,105 @@ namespace
+ 		const int hundredths = (int)(value * 100.0f + 0.5f);
+ 		return std::to_string(hundredths / 100) + "." + (hundredths % 100 < 10 ? "0" : "") + std::to_string(hundredths % 100);
+ 	}
+-}
+-
+-void Engine::BuildConsoleOverlayPage()
+-{
+-	consoleOverlayItems.clear();
+-	consoleOverlayActions.clear();
+-	consoleOverlayScroll = 0;
+-
+-	auto addItem = [this](const std::string& label, int action)
++}
++
++void Engine::BuildConsoleOverlayPage()
++{
++	consoleOverlayItems.clear();
++	consoleOverlayActions.clear();
++	consoleOverlayScroll = 0;
++
++	auto addItem = [this](const std::string& label, int action)
++	{
++		consoleOverlayItems.push_back(label);
++		consoleOverlayActions.push_back(action);
++	};
++
++	if (consoleOverlayPage == ConsoleOverlayPage::Root)
++	{
 +		if (consoleMenuBarIndex == 0)
 +		{
 +			addItem("Resume", 0);
@@ -2350,6 +2505,8 @@ index 17a4a6d..f5266ef 100644
 +			addItem("Save Game", 2);
 +			addItem("Load Game", 3);
 +			addItem("Restart Level", 8);
++			addItem("-", -3);
++			addItem("Inventory", 12);
 +			addItem("-", -3);
 +			addItem("Get New Files", 10);
 +			addItem("Change Game Folder", 11);
@@ -2365,11 +2522,16 @@ index 17a4a6d..f5266ef 100644
 +		{
 +			addItem(ModTabs[0], 40);
 +			addItem(ModTabs[1], 41);
++			addItem("-", -3);
++			addItem("Mod Sets", 42);
 +		}
 +		else
 +		{
-+			addItem("Console Command", 6);
++			addItem("Console", 6);
 +			addItem("Show Frame Rate", 9);
++			addItem("-", -3);
++			addItem("Send Log", 13);
++			addItem("Graphics Check", 14);
 +		}
 +	}
 +	else if (consoleOverlayPage == ConsoleOverlayPage::Dead)
@@ -2406,21 +2568,35 @@ index 17a4a6d..f5266ef 100644
 +		}
 +	}
 +	else if (consoleOverlayPage == ConsoleOverlayPage::Campaign)
-+	{
+ 	{
+-		consoleOverlayItems.push_back(label);
+-		consoleOverlayActions.push_back(action);
+-	};
+-
+-	if (consoleOverlayPage == ConsoleOverlayPage::Root)
 +		const std::vector<Campaigns::Campaign>& campaigns = Campaigns::Get();
 +		for (size_t i = 0; i < campaigns.size(); i++)
 +			addItem(campaigns[i].Name + (campaigns[i].Levels > 1 ? ": " + std::to_string(campaigns[i].Levels) + " levels" : ""), (int)i);
 +		addItem("Any level", -1);
 +	}
 +	else if (consoleOverlayPage == ConsoleOverlayPage::Levels)
-+	{
+ 	{
+-		addItem("Resume", 0);
+-		// The flyover the app boots into is a cutscene with no player control, so New game is the
+-		// only route into a level - and it asks for a difficulty before it starts.
+-		addItem(Level ? "New game" : "Start game", 1);
+-		// Save and load next: checking a control change means getting back to the same spot.
+-		addItem("Save game", 2);
+-		addItem("Load game", 3);
+-		addItem("Settings", 4);
+-		addItem("Quit to dashboard", 5);
 +		const std::vector<std::string>& levels = Campaigns::Levels();
 +		for (size_t i = 0; i < levels.size(); i++)
 +			addItem(levels[i], (int)i);
  	}
  	else if (consoleOverlayPage == ConsoleOverlayPage::Difficulty)
  	{
-@@ -2644,40 +4341,107 @@ void Engine::BuildConsoleOverlayPage()
+@@ -2644,40 +4443,108 @@ void Engine::BuildConsoleOverlayPage()
  		addItem("Medium", 1);
  		addItem("Hard", 2);
  		addItem("Unreal", 3);
@@ -2531,6 +2707,7 @@ index 17a4a6d..f5266ef 100644
 +			break;
 +		}
 +		case 6:
++			addItem(std::string("Menu look: ") + MenuPainter::LookName(MenuPainter::Look), 66);
 +			addItem("Clean HUD: " + OnOff(CleanHud::Enabled), 46);
 +			addItem("HUD scale: " + OneDecimal(consoleMenuHudScale) + "x", 1);
 +			addItem("Crosshair: " + OnOff(consoleCrosshair), 9);
@@ -2554,7 +2731,7 @@ index 17a4a6d..f5266ef 100644
  	}
  	else if (consoleOverlayPage == ConsoleOverlayPage::Save)
  	{
-@@ -2694,17 +4458,262 @@ void Engine::BuildConsoleOverlayPage()
+@@ -2694,17 +4561,266 @@ void Engine::BuildConsoleOverlayPage()
  			}
  			addItem("Slot " + std::to_string(slot + 1) + ": " + map, slot);
  		}
@@ -2607,6 +2784,10 @@ index 17a4a6d..f5266ef 100644
 +		PlayerCharacter::ChooseOutfit((value % count + count) % count);
 +		break;
 +	}
++	case ConsoleOverlaySetting::MenuLook:
++		MenuPainter::Look = MenuPainter::HasLook(value) ? value : 0;
++		packages->SetIniValue("user", "SurrealConsole", "MenuLook", std::to_string(MenuPainter::Look));
++		break;
 +	case ConsoleOverlaySetting::Autosave:
 +		autosaveMode = std::clamp(value, 0, 2);
 +		packages->SetIniValue("user", "SurrealConsole", "Autosave", std::to_string(autosaveMode));
@@ -2822,7 +3003,7 @@ index 17a4a6d..f5266ef 100644
  	}
  }
  
-@@ -2716,6 +4725,9 @@ void Engine::OpenConsoleOverlay()
+@@ -2716,6 +4832,9 @@ void Engine::OpenConsoleOverlay()
  	consoleOverlayVisible = true;
  	consoleOverlayPage = ConsoleOverlayPage::Root;
  	consoleOverlayIndex = 0;
@@ -2832,7 +3013,7 @@ index 17a4a6d..f5266ef 100644
  	BuildConsoleOverlayPage();
  
  	// UE1 pauses through Level.Pauser, so setting the pauser and SetPause together is what
-@@ -2736,15 +4748,78 @@ void Engine::OpenConsoleOverlay()
+@@ -2736,15 +4855,94 @@ void Engine::OpenConsoleOverlay()
  	LogMessage("Console menu: overlay opened");
  }
  
@@ -2893,10 +3074,12 @@ index 17a4a6d..f5266ef 100644
  		return;
  
 -	// Start is the universal exit: from any page it closes the menu and resumes the game.
+-	if (pad.Start)
 +	const bool dead = viewport->Actor() && viewport->Actor()->Health() <= 0 && LevelInfo && IsPlayableMap(LevelInfo->URL.Map);
 +	const ConsoleOverlayPage home = dead ? ConsoleOverlayPage::Dead : ConsoleOverlayPage::Root;
 +	auto show = [this](ConsoleOverlayPage page, int index)
-+	{
+ 	{
+-		CloseConsoleOverlay();
 +		consoleOverlayPage = page;
 +		consoleOverlayIndex = index;
 +		BuildConsoleOverlayPage();
@@ -2905,15 +3088,30 @@ index 17a4a6d..f5266ef 100644
 +
 +	// Start is the universal exit: from any page it closes the menu and resumes the game. The dead
 +	// have nothing to resume.
- 	if (pad.Start)
- 	{
--		CloseConsoleOverlay();
++	if (pad.Start && !(consoleOverlayPage == ConsoleOverlayPage::Own && HostApp::KeyboardUp()))
++	{
++		consolePage.reset();
 +		if (!dead)
 +			CloseConsoleOverlay();
++		else if (consoleOverlayPage == ConsoleOverlayPage::Own)
++			show(home, 0);
++		return;
++	}
++
++	if (consoleOverlayPage == ConsoleOverlayPage::Own && consolePage)
++	{
++		const MenuPage::Next next = consolePage->Step(pad, menuElapsed);
++		if (next == MenuPage::Next::Close && consoleOverlayVisible && !dead)
++			CloseConsoleOverlay();
++		else if (next != MenuPage::Next::Stay && consoleOverlayVisible)
++			show(home, dead ? 0 : consolePageLine);
++		// Whatever it did, it may have closed the menu or gone to another page.
++		if (!consoleOverlayVisible || consoleOverlayPage != ConsoleOverlayPage::Own)
++			consolePage.reset();
  		return;
  	}
  
-@@ -2755,34 +4830,109 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2755,34 +4953,109 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		{
  			// Back is the same answer as Cancel: return to the page that asked.
  			consoleOverlayPage = consoleConfirmKind == 1 ? ConsoleOverlayPage::Save
@@ -3029,7 +3227,7 @@ index 17a4a6d..f5266ef 100644
  	}
  
  	const bool settingsPage = consoleOverlayPage == ConsoleOverlayPage::Settings;
-@@ -2795,6 +4945,33 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2795,6 +5068,37 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		switch ((ConsoleOverlaySetting)stepAction)
  		{
  		default:
@@ -3050,6 +3248,10 @@ index 17a4a6d..f5266ef 100644
 +			ApplyVisualSetting(stepAction, (stepAction == (int)ConsoleOverlaySetting::Character ? PlayerCharacter::Chosen() : PlayerCharacter::ChosenOutfit()) + (step > 0.0f ? 1 : -1));
 +			BuildConsoleOverlayPage();
 +			break;
++		case ConsoleOverlaySetting::MenuLook:
++			ApplyVisualSetting(stepAction, NextLook(step > 0.0f ? 1 : -1));
++			BuildConsoleOverlayPage();
++			break;
 +		case ConsoleOverlaySetting::Autosave:
 +			ApplyVisualSetting(stepAction, autosaveMode + (step > 0.0f ? 1 : -1));
 +			BuildConsoleOverlayPage();
@@ -3063,7 +3265,7 @@ index 17a4a6d..f5266ef 100644
  			break;
  		case ConsoleOverlaySetting::Brightness:
  			ApplyBrightness(consoleMenuBrightness + step * 0.05f);
-@@ -2836,6 +5013,32 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2836,6 +5140,32 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			ApplyCrosshair(step > 0.0f);
  			BuildConsoleOverlayPage();
  			break;
@@ -3096,7 +3298,7 @@ index 17a4a6d..f5266ef 100644
  		case ConsoleOverlaySetting::PostProcessing:
  			ApplyPostProcessing(step > 0.0f);
  			BuildConsoleOverlayPage();
-@@ -2876,6 +5079,38 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2876,6 +5206,38 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			ApplyCrosshair(!consoleCrosshair);
  			BuildConsoleOverlayPage();
  			break;
@@ -3135,13 +3337,17 @@ index 17a4a6d..f5266ef 100644
  		case ConsoleOverlaySetting::PostProcessing:
  			ApplyPostProcessing(!consolePostProcess);
  			BuildConsoleOverlayPage();
-@@ -2885,21 +5120,81 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2885,21 +5247,83 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			consoleOverlayIndex = 0;
  			BuildConsoleOverlayPage();
  			break;
 +		case ConsoleOverlaySetting::Character:
 +		case ConsoleOverlaySetting::Outfit:
 +			ApplyVisualSetting(action, (action == (int)ConsoleOverlaySetting::Character ? PlayerCharacter::Chosen() : PlayerCharacter::ChosenOutfit()) + 1);
++			BuildConsoleOverlayPage();
++			break;
++		case ConsoleOverlaySetting::MenuLook:
++			ApplyVisualSetting(action, NextLook(1));
 +			BuildConsoleOverlayPage();
 +			break;
 +		case ConsoleOverlaySetting::Autosave:
@@ -3176,9 +3382,7 @@ index 17a4a6d..f5266ef 100644
 +		if (action >= 0 && modTab == 0)
 +		{
 +			Mods::SwitchMod(action);
-+			riftStuff = Mods::Wanted("RiftPack");
-+			homageGuns = Mods::Wanted("HomagePack");
-+			shopStale = true;
++			ModsChanged();
 +		}
 +		else if (action >= 0)
 +		{
@@ -3224,7 +3428,7 @@ index 17a4a6d..f5266ef 100644
  		{
  			// Remembered, so the next New game opens on the same difficulty.
  			consoleDifficulty = action;
-@@ -2910,6 +5205,24 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2910,6 +5334,13 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		return;
  	}
  
@@ -3235,21 +3439,10 @@ index 17a4a6d..f5266ef 100644
 +		return;
 +	}
 +
-+	if (consoleOverlayPage == ConsoleOverlayPage::Root && action == 6)
-+	{
-+		CloseConsoleOverlay();
-+		std::string command = SurrealTypeCommand();
-+		uint32_t bits = 0;
-+		BitfieldBool found{ &bits, 1 };
-+		if (!command.empty())
-+			ConsoleCommand(nullptr, command, found);
-+		return;
-+	}
-+
  	if (consoleOverlayPage == ConsoleOverlayPage::Confirm)
  	{
  		const int kind = consoleConfirmKind;
-@@ -2921,7 +5234,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2921,7 +5352,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		{
  			// Cancel, or a question that lost its subject: back to where it came from.
  			consoleOverlayPage = kind == 1 ? ConsoleOverlayPage::Save
@@ -3258,7 +3451,7 @@ index 17a4a6d..f5266ef 100644
  			consoleOverlayIndex = 0;
  			BuildConsoleOverlayPage();
  		}
-@@ -2937,6 +5250,16 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2937,6 +5368,16 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		{
  			LoadConsoleSaveSlot(slot);
  		}
@@ -3275,7 +3468,7 @@ index 17a4a6d..f5266ef 100644
  		else
  		{
  			CloseConsoleOverlay();
-@@ -2947,13 +5270,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2947,13 +5388,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  
  	if (consoleOverlayPage == ConsoleOverlayPage::Save)
  	{
@@ -3290,7 +3483,7 @@ index 17a4a6d..f5266ef 100644
  		{
  			// Writing over a save is worth one question, and the slot may already hold a map.
  			std::string map;
-@@ -2976,18 +5293,17 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2976,18 +5411,17 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  
  	if (consoleOverlayPage == ConsoleOverlayPage::Load)
  	{
@@ -3316,7 +3509,7 @@ index 17a4a6d..f5266ef 100644
  			consoleOverlayPage = ConsoleOverlayPage::Confirm;
  			consoleOverlayIndex = 0;
  			BuildConsoleOverlayPage();
-@@ -2995,15 +5311,55 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2995,15 +5429,71 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		return;
  	}
  
@@ -3346,6 +3539,22 @@ index 17a4a6d..f5266ef 100644
  	case 0:
  		CloseConsoleOverlay();
  		break;
++	case 6:
++		OpenOwnPage(MenuPage::Console(), consoleOverlayIndex);
++		break;
++	case 12:
++		OpenOwnPage(MenuPage::Inventory(), consoleOverlayIndex);
++		break;
++	case 13:
++		OpenOwnPage(MenuPage::SendLog(), consoleOverlayIndex);
++		break;
++	case 14:
++		OpenOwnPage(MenuPage::GraphicsReport(), consoleOverlayIndex);
++		break;
++	case 42:
++		FindMods();
++		OpenOwnPage(MenuPage::ModSets(), consoleOverlayIndex);
++		break;
 +	case 10:
 +	case 11:
 +		consoleConfirmKind = action - 5;
@@ -3375,7 +3584,7 @@ index 17a4a6d..f5266ef 100644
  		break;
  	case 2:
  		consoleOverlayPage = ConsoleOverlayPage::Save;
-@@ -3015,15 +5371,10 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -3015,15 +5505,10 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		consoleOverlayIndex = 0;
  		BuildConsoleOverlayPage();
  		break;
@@ -3392,7 +3601,39 @@ index 17a4a6d..f5266ef 100644
  		consoleOverlayPage = ConsoleOverlayPage::Confirm;
  		consoleOverlayIndex = 0;
  		BuildConsoleOverlayPage();
-@@ -3041,6 +5392,16 @@ void Engine::LoadConsoleSaveSlot(int slot)
+@@ -3031,6 +5516,31 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+ 	}
+ }
+ 
++void Engine::OpenOwnPage(std::unique_ptr<MenuPage> page, int line)
++{
++	consolePage = std::move(page);
++	consolePageLine = line;
++	consoleOverlayPage = ConsoleOverlayPage::Own;
++	consoleOverlayIndex = 0;
++	BuildConsoleOverlayPage();
++}
++
++void Engine::ModsChanged()
++{
++	riftStuff = Mods::Wanted("RiftPack");
++	homageGuns = Mods::Wanted("HomagePack");
++	shopStale = true;
++}
++
++int Engine::NewestSave(std::string& description)
++{
++	const std::vector<SaveSlot> saves = SavesByAge();
++	if (saves.empty())
++		return -1;
++	description = saves[0].MapName + ", " + SaveSlotTime(saves[0].Slot) + " (" + SaveSlotName(saves[0].Slot) + ")";
++	return saves[0].Slot;
++}
++
+ void Engine::LoadConsoleSaveSlot(int slot)
+ {
+ 	// Unpause first, exactly as the desktop menu does before it travels.
+@@ -3041,6 +5551,16 @@ void Engine::LoadConsoleSaveSlot(int slot)
  		LoadFromSaveFile(UnrealURL("?load=" + std::to_string(slot)));
  		PossessSavedPlayer();
  		LogMessage("Console menu: loaded " + (Level && Level->package ? Level->package->GetPackageName().ToString() : std::string("?")));
@@ -3409,7 +3650,7 @@ index 17a4a6d..f5266ef 100644
  	}
  	catch (const std::exception& e)
  	{
-@@ -3065,18 +5426,363 @@ void Engine::CloseConsoleOverlay()
+@@ -3065,18 +5585,287 @@ void Engine::CloseConsoleOverlay()
  	// confirming press does not immediately act in game.
  	padInputDelay = 0.3f;
  	ReleaseAllInput();
@@ -3420,85 +3661,6 @@ index 17a4a6d..f5266ef 100644
  
 +namespace
 +{
-+	const vec4 MenuAccent(1.0f, 0.80f, 0.36f, 1.0f);
-+	const vec4 MenuGold(1.0f, 0.84f, 0.32f, 1.0f);
-+	const vec4 MenuWhite(1.0f, 1.0f, 1.0f, 1.0f);
-+	const vec4 MenuGrey(0.86f, 0.85f, 0.80f, 1.0f);
-+	const vec4 MenuDim(0.60f, 0.58f, 0.53f, 1.0f);
-+	const vec4 MenuInk(0.0f, 0.0f, 0.0f, 1.0f);
-+	const vec4 MenuRed(1.0f, 0.45f, 0.35f, 1.0f);
-+	const float MenuBarHeight = 31.0f, StatusHeight = 34.0f;
-+
-+	// The chosen line of a dark list. The 1998 menus lit it up in blue.
-+	void MenuRowBox(MenuPainter& paint, float x, float y, float w, float h)
-+	{
-+		paint.Box(x, y, w, h, vec4(0.07f, 0.20f, 0.62f, 0.92f));
-+		paint.Box(x, y, w, 1.9f, vec4(0.35f, 0.56f, 0.98f, 1.0f));
-+		paint.Box(x, y + h - 1.9f, w, 1.9f, vec4(0.02f, 0.06f, 0.24f, 1.0f));
-+	}
-+
-+	// A button of the pad with what it does. Returns where the next one goes.
-+	float ButtonHint(MenuPainter& paint, const std::string& button, const std::string& action, float x, float y, bool active = true)
-+	{
-+		const float size = 16.0f;
-+		paint.Bold(true);
-+		const float w = std::max(paint.TextWidth(button, size) + 14.0f, 26.0f);
-+		paint.Box(x, y, w, 23.0f, active ? vec4(0.13f, 0.09f, 0.03f, 1.0f) : vec4(0.35f, 0.29f, 0.17f, 1.0f));
-+		paint.TextCenter(button, x + w * 0.5f, y + 1.5f, size, active ? MenuAccent : vec4(0.6f, 0.52f, 0.36f, 1.0f), false);
-+		paint.Bold(false);
-+		paint.Text(action, x + w + 7.0f, y + 1.5f, size, active ? MenuInk : vec4(0.36f, 0.30f, 0.18f, 1.0f), false);
-+		return x + w + 7.0f + paint.TextWidth(action, size) + 22.0f;
-+	}
-+
-+	// Along the bottom of the screen: what the chosen thing does, and the buttons
-+	struct Hint { std::string button, action; bool active = true; };
-+	void MenuStatus(MenuPainter& paint, const std::string& help, const std::vector<Hint>& hints)
-+	{
-+		paint.StatusBar(StatusHeight);
-+		const float y = 720.0f - StatusHeight + 7.0f;
-+		float total = 0.0f;
-+		for (const Hint& hint : hints)
-+		{
-+			paint.Bold(true);
-+			total += std::max(paint.TextWidth(hint.button, 16.0f) + 14.0f, 26.0f);
-+			paint.Bold(false);
-+			total += 7.0f + paint.TextWidth(hint.action, 16.0f) + 22.0f;
-+		}
-+		float x = paint.Width() - total - 6.0f;
-+		paint.Text(paint.Fit(help, 17.0f, x - 40.0f), 20.0f, y + 1.0f, 17.0f, MenuInk, false);
-+		for (const Hint& hint : hints)
-+			x = ButtonHint(paint, hint.button, hint.action, x, y, hint.active);
-+	}
-+
-+	// Tabs along the top of a page. The row slides so that the open one is always in view.
-+	void MenuTabs(MenuPainter& paint, const std::vector<std::string>& names, int open, float left, float right, float y, float h)
-+	{
-+		std::vector<float> widths;
-+		float before = 0.0f, total = 0.0f;
-+		for (size_t i = 0; i < names.size(); i++)
-+		{
-+			paint.Bold(true);
-+			widths.push_back(paint.TextWidth(names[i], 17.0f) + 26.0f);
-+			paint.Bold(false);
-+			if ((int)i < open)
-+				before += widths.back();
-+			total += widths.back();
-+		}
-+		if (widths.empty())
-+			return;
-+		const float from = left + 40.0f, to = right - 40.0f, room = to - from;
-+		const float slide = total <= room ? 0.0f : std::clamp(before + widths[open] * 0.5f - room * 0.5f, 0.0f, total - room);
-+		float x = from - slide;
-+		for (size_t i = 0; i < names.size(); i++)
-+		{
-+			if (x >= from - 1.0f && x + widths[i] <= to + 1.0f)
-+				paint.Tab(names[i], x, y, widths[i], h, (int)i == open);
-+			x += widths[i];
-+		}
-+		ButtonHint(paint, "LB", "", left, y + 4.0f);
-+		ButtonHint(paint, "RB", "", right - 36.0f, y + 4.0f);
-+	}
-+
 +	const char* MenuHelp(int bar, int action, int index)
 +	{
 +		if (bar == 0)
@@ -3512,6 +3674,7 @@ index 17a4a6d..f5266ef 100644
 +			case 8: return "Start this level again with what you carried into it.";
 +			case 10: return "Copies what was added on the computer since: mods, maps, textures.";
 +			case 11: return "Another copy of the game, or another server.";
++			case 12: return "Everything you carry, with a closer look. Take a gun in hand or use an item from there.";
 +			case 5: return "Leave Unreal.";
 +			default: return "";
 +			}
@@ -3523,8 +3686,9 @@ index 17a4a6d..f5266ef 100644
 +			return help[std::clamp(index, 0, (int)std::size(help) - 1)];
 +		}
 +		if (bar == 2)
-+			return index == 0 ? "What installed mods bring: creatures, guns and items." : "Rules that change while a level starts.";
-+		return action == 6 ? "Type a command, such as a cheat." : "Frames per second and the size the game is drawn at, in the corner.";
++			return action == 42 ? "Groups of mods and mutators that go well together, and your own." : index == 0 ? "What installed mods bring: creatures, guns and items." : "Rules that change while a level starts.";
++		return action == 6 ? "Every command there is, cheats too, to choose from or to type." : action == 13 ? "Copies the log to your FTP server or USB drive, to look at or to pass on." :
++			action == 14 ? "What this console's graphics can do, and whether apps may use its ray tracing." : "Frames per second and the size the game is drawn at, in the corner.";
 +	}
 +
 +	const char* SettingHelp(int setting)
@@ -3551,6 +3715,7 @@ index 17a4a6d..f5266ef 100644
 +		case ConsoleOverlaySetting::HomageGuns: return "Six guns that bow to other old favourites. In the shop, in drops and in levels.";
 +		case ConsoleOverlaySetting::Character: return "Who you are, with his or her voice. Changes when you close the menu. You keep what you carry.";
 +		case ConsoleOverlaySetting::Outfit: return "The other looks the game has for this character.";
++		case ConsoleOverlaySetting::MenuLook: return "The looks that the menus of the game come in.";
 +		case ConsoleOverlaySetting::CleanHud: return "A few plain numbers that fade while nothing happens, instead of the game's HUD.";
 +		case ConsoleOverlaySetting::WeaponWheel: return "Hold for all your guns, pick with the right stick, let go. A short press works as before.";
 +		case ConsoleOverlaySetting::AimHelp: return "The crosshair slows down a little over an enemy. It never aims by itself.";
@@ -3777,7 +3942,7 @@ index 17a4a6d..f5266ef 100644
  	// Everything else is dimmed while the menu is up; the menu itself is the exception.
  	float savedCanvasDim = 1.0f;
  	if (render.Device)
-@@ -3085,84 +5791,308 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
+@@ -3085,84 +5874,317 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
  		render.Device->CanvasDim = 1.0f;
  	}
  
@@ -3873,7 +4038,16 @@ index 17a4a6d..f5266ef 100644
 -	std::string hint = "A select   B resume   Start resume";
 -	if (consoleOverlayPage == ConsoleOverlayPage::Difficulty)
 -		hint = "A start   B back   Start resume";
-+	if (consoleOverlayPage == ConsoleOverlayPage::Root)
++	if (consoleOverlayPage == ConsoleOverlayPage::Own)
++	{
++		if (consolePage)
++		{
++			consolePage->Draw(paint, render);
++			help = consolePage->Help;
++			hints = consolePage->Hints;
++		}
++	}
++	else if (consoleOverlayPage == ConsoleOverlayPage::Root)
 +	{
 +		const float rowHeight = 31.0f, line = 13.0f, edge = 8.0f;
 +		float w = 220.0f, h = edge * 2.0f;
@@ -4154,7 +4328,7 @@ index 17a4a6d..f5266ef 100644
  
  	if (render.Device)
  		render.Device->CanvasDim = savedCanvasDim;
-@@ -3252,7 +6182,19 @@ bool Engine::SaveGameFromMenu(int slot)
+@@ -3252,7 +6274,19 @@ bool Engine::SaveGameFromMenu(int slot)
  	const std::string description = Level->package->GetPackageName().ToString();
  	try
  	{
@@ -4174,7 +4348,7 @@ index 17a4a6d..f5266ef 100644
  		LogMessage("Console menu: saved slot " + std::to_string(slot) + " (" + description + ")");
  		return true;
  	}
-@@ -3265,35 +6207,47 @@ bool Engine::SaveGameFromMenu(int slot)
+@@ -3265,35 +6299,47 @@ bool Engine::SaveGameFromMenu(int slot)
  
  void Engine::StartNewGame()
  {
@@ -4242,7 +4416,7 @@ index 17a4a6d..f5266ef 100644
  }
  
  void Engine::ApplyMusicVolume(int volume)
-@@ -3981,7 +6935,7 @@ void Engine::ApplyPostProcessing(bool enabled)
+@@ -3981,7 +7027,7 @@ void Engine::ApplyPostProcessing(bool enabled)
  	consolePostProcess = enabled;
  	if (window && window->GetRenderDevice())
  		window->GetRenderDevice()->PostProcess = enabled;
@@ -4252,7 +4426,7 @@ index 17a4a6d..f5266ef 100644
  }
  
 diff --git a/src/SurrealEngine/SurrealEngine/Engine.h b/src/SurrealEngine/SurrealEngine/Engine.h
-index 5e5ecab..7f5911e 100644
+index 5e5ecab..50cf61d 100644
 --- a/src/SurrealEngine/SurrealEngine/Engine.h
 +++ b/src/SurrealEngine/SurrealEngine/Engine.h
 @@ -77,9 +77,20 @@ public:
@@ -4276,7 +4450,15 @@ index 5e5ecab..7f5911e 100644
  	void LoadMap(const UnrealURL& url, const std::map<std::string, std::string>& travelInfo = {});
  	void LoadFromSaveFile(const UnrealURL& url);
  	void SaveGameToSlot(int32_t slotNum, const std::string& saveDescription) const;
-@@ -157,6 +168,7 @@ public:
+@@ -98,6 +109,7 @@ public:
+ 	void UnlockCursor();
+ 
+ 	bool ExecCommand(const Array<std::string>& args);
++	std::vector<UObject*> CommandTargets();
+ 	Array<std::string> GetArgs(const std::string& commandline);
+ 	Array<std::string> GetSubcommands(const std::string& commandline);
+ 
+@@ -157,6 +169,7 @@ public:
  	void ApplyAutoSwitch(bool enabled);
  	void ApplyCrosshair(bool enabled);
  	void ApplyPostProcessing(bool enabled);
@@ -4284,7 +4466,7 @@ index 5e5ecab..7f5911e 100644
  
  	// Live lighting shadows: bake one depth cube per level light (at level load and whenever a
  	// light moves). Cheap to call every frame; it only does work when something changed.
-@@ -201,6 +213,7 @@ public:
+@@ -201,6 +214,7 @@ public:
  	bool padJumpDown = false;
  	bool padFireDown = false;
  	bool padAltFireDown = false;
@@ -4292,16 +4474,27 @@ index 5e5ecab..7f5911e 100644
  	bool padPrevWeaponDown = false;
  	bool padNextWeaponDown = false;
  	bool padPrevItemDown = false;
-@@ -277,7 +290,7 @@ public:
+@@ -277,7 +291,7 @@ public:
  	// console therefore draws its own overlay into the game frame and keeps its state here.
  	bool consoleOverlayVisible = false;
  	// Two pages, so the top level list stays short enough to read from a couch.
 -	enum class ConsoleOverlayPage { Root, Difficulty, Settings, Save, Load, Confirm };
-+	enum class ConsoleOverlayPage { Root, Difficulty, Settings, Save, Load, Confirm, Shop, Dead, Campaign, Levels, Mods };
++	enum class ConsoleOverlayPage { Root, Difficulty, Settings, Save, Load, Confirm, Shop, Dead, Campaign, Levels, Mods, Own };
  	ConsoleOverlayPage consoleOverlayPage = ConsoleOverlayPage::Root;
  	int consoleOverlayIndex = 0;
  	// First visible row. The list is taller than the canvas once HUD scale shrinks it.
-@@ -294,7 +307,23 @@ public:
+@@ -291,10 +305,34 @@ public:
+ 	int consoleConfirmKind = 0;
+ 	int consoleConfirmSlot = -1;
+ 	std::string consoleConfirmPrompt;
++	// A page that looks after itself, and the page that Back leads to from it
++	std::unique_ptr<class MenuPage> consolePage;
++	int consolePageLine = 0;
++	void OpenOwnPage(std::unique_ptr<MenuPage> page, int line);
++	// What the menu switched on or off is seen by the shop and by what appears in the levels
++	void ModsChanged();
++	// The newest save and what to call it, or -1
++	int NewestSave(std::string& description);
  	void BuildConsoleOverlayPage();
  	void LoadConsoleSaveSlot(int slot);
  	void OpenConsoleOverlay();
@@ -6568,7 +6761,7 @@ index f13e7ec..e560f91 100644
  	std::map<uint64_t, std::pair<int, std::unique_ptr<LightmapTexture>>> fogtextures;
  	Array<UActor*> FogBalls;
 diff --git a/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp b/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp
-index d5530d1..e937b61 100644
+index d5530d1..75c7e9f 100644
 --- a/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp
 @@ -1,6 +1,7 @@
@@ -6759,13 +6952,13 @@ index d5530d1..e937b61 100644
 +		vec3 forward, right, up;
 +		Coords::Rotation(engine->CameraRotation).GetAxes(forward, right, up);
 +		const vec3 at = actor->Location();
-+		out.AmbientColor = vec3(0.05f);
++		out.AmbientColor = vec3(0.11f);
 +		out.ScaleGlow = 1.0f;
-+		out.ProbeBase = vec3(0.05f);
-+		out.ProbeDir[0] = out.ProbeDir[1] = out.ProbeDir[2] = up * 0.05f;
++		out.ProbeBase = vec3(0.11f);
++		out.ProbeDir[0] = out.ProbeDir[1] = out.ProbeDir[2] = up * 0.08f;
 +		out.NumLights = 2;
-+		out.Lights[0] = { at - forward * 120.0f - right * 90.0f + up * 120.0f, 1.0f / (900.0f * 900.0f), vec3(0.42f, 0.40f, 0.36f) };
-+		out.Lights[1] = { at + forward * 80.0f + right * 140.0f + up * 20.0f, 1.0f / (900.0f * 900.0f), vec3(0.10f, 0.30f, 0.22f) };
++		out.Lights[0] = { at - forward * 120.0f - right * 90.0f + up * 120.0f, 1.0f / (900.0f * 900.0f), vec3(0.80f, 0.76f, 0.68f) };
++		out.Lights[1] = { at + forward * 80.0f + right * 140.0f + up * 20.0f, 1.0f / (900.0f * 900.0f), vec3(0.16f, 0.36f, 0.28f) };
 +		out.NumFogBalls = 0;
 +		out.CameraLocation = engine->CameraLocation;
 +		return;
@@ -19486,6 +19679,505 @@ index 0000000..f4ee3e3
 +	// False if the level did not let him
 +	static bool Now();
 +};
+diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/Commands.cpp b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/Commands.cpp
+new file mode 100644
+index 0000000..3b12b06
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/Commands.cpp
+@@ -0,0 +1,453 @@
++#include "Precomp.h"
++#include "Commands.h"
++#include "Engine.h"
++#include "Package/Package.h"
++#include "Package/PackageManager.h"
++#include "Packages/Core/Properties/UProperty.h"
++#include "Packages/Core/UClass.h"
++#include "Packages/Core/UFunction.h"
++#include "Packages/Engine/Actors/Info/UGameInfo.h"
++#include "Packages/Engine/Actors/Info/ULevelInfo.h"
++#include "Packages/Engine/Actors/Inventory/UWeapon.h"
++#include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
++#include "Packages/Engine/Resources/Level/ULevel.h"
++#include "Packages/Engine/UConsole.h"
++#include "Packages/Engine/UViewport.h"
++#include "UI/ConsoleMenu/Mods.h"
++#include "Utils/Logger.h"
++#include "VM/Frame.h"
++#include <algorithm>
++#include <cctype>
++#include <filesystem>
++#include <map>
++#include <set>
++
++namespace
++{
++	std::string Lower(std::string text)
++	{
++		for (char& c : text)
++			c = (char)std::tolower((unsigned char)c);
++		return text;
++	}
++
++	// The commands of the engine. The parameters are written "name:type", with a ? if they can be left out.
++	struct EngineCommand { const char* Name; const char* Parameters; const char* Group; const char* About; };
++	const EngineCommand EngineCommands[] = {
++		{ "Open", "level:level", "Levels", "Starts a level with nothing in your hands. Options go behind it, like ?difficulty=3." },
++		{ "Start", "level:level", "Levels", "The same as Open." },
++		{ "Get", "class:text property:text", "Engine", "Shows a setting of a class, for example: get Engine.Pawn GroundSpeed" },
++		{ "Set", "class:text property:text value:text", "Engine", "Changes a setting of a class for everything made from now on, for example: set UnrealShare.Brute Health 50" },
++		{ "Stat", "what:stat", "Engine", "Shows what drawing or sound costs. Any other word switches it off." },
++		{ "TimeDemo", "on:switch", "Engine", "Measures how fast the game runs." },
++		{ "CollisionDebug", "on:switch", "Engine", "Shows the shapes things bump into." },
++		{ "Flush", "", "Engine", "Loads all pictures again. Helps when a texture looks wrong." },
++		{ "GetCurrentRes", "", "Engine", "Shows the size of the picture." },
++		{ "Exit", "", "Engine", "Leaves the game at once, without saving." }
++	};
++
++	struct Known { const char* Name; const char* Group; const char* About; };
++	const Known KnownCommands[] = {
++		{ "God", "Cheats", "Nothing hurts you. Again to switch it off." },
++		{ "Fly", "Cheats", "You fly. Walk puts you back on the ground." },
++		{ "Ghost", "Cheats", "You fly through walls. Walk brings you back." },
++		{ "Walk", "Cheats", "Ends Fly and Ghost." },
++		{ "AllAmmo", "Cheats", "Fills up every gun you have." },
++		{ "Invisible", "Cheats", "Enemies do not see you." },
++		{ "Amphibious", "Cheats", "You can stay under water as long as you like." },
++		{ "Summon", "Cheats", "Puts something in front of you: a creature, a gun, an item." },
++		{ "KillAll", "Cheats", "Removes everything of one kind from the level." },
++		{ "KillPawns", "Cheats", "Removes every creature from the level." },
++		{ "PlayersOnly", "Cheats", "Freezes everything but you. Again to go on." },
++		{ "SloMo", "Cheats", "How fast time runs. 1 is normal." },
++		{ "SetSpeed", "Cheats", "How fast you run. 1 is normal." },
++		{ "SetJumpZ", "Cheats", "How high you jump. 325 is normal." },
++		{ "CauseEvent", "Cheats", "Sets off something in the level, like a door or a trap." },
++		{ "CheatView", "Cheats", "Looks through the eyes of something in the level." },
++		{ "ViewClass", "Cheats", "Looks through the eyes of the next thing of one kind." },
++		{ "RememberSpot", "Cheats", "Marks this place for ShowPath." },
++		{ "ShowPath", "Cheats", "Shows the way to the marked place." },
++		{ "Suicide", "Play", "Ends this life." },
++		{ "RestartLevel", "Levels", "Starts this level again." },
++		{ "SwitchLevel", "Levels", "Goes to another level and takes along what you carry." },
++		{ "SwitchCoopLevel", "Levels", "Goes to another level by the rules of co-op." },
++		{ "LocalTravel", "Levels", "Goes to another level and takes along what you carry." },
++		{ "QuickSave", "Play", "Saves at once." },
++		{ "QuickLoad", "Play", "Loads the last quick save." },
++		{ "Pause", "Play", "Stops the game, and starts it again." },
++		{ "Fire", "Play", "Fires the gun once." },
++		{ "AltFire", "Play", "Fires the gun the other way." },
++		{ "Jump", "Play", "Jumps." },
++		{ "Grab", "Play", "Picks up a crate or puts it down." },
++		{ "FeignDeath", "Play", "Drops down as if dead. Again to get up." },
++		{ "ThrowWeapon", "Play", "Throws away the gun in your hands." },
++		{ "SwitchWeapon", "Play", "Takes the gun with this number." },
++		{ "GetWeapon", "Play", "Takes one particular gun." },
++		{ "NextWeapon", "Play", "Takes the next gun." },
++		{ "PrevWeapon", "Play", "Takes the gun before." },
++		{ "NextItem", "Play", "Chooses the next item." },
++		{ "PrevItem", "Play", "Chooses the item before." },
++		{ "ActivateItem", "Play", "Uses the chosen item." },
++		{ "ActivateInventoryItem", "Play", "Uses one particular item." },
++		{ "ActivateTranslator", "Play", "Opens or closes the translator." },
++		{ "ActivateHint", "Play", "Shows a hint, where the level has one." },
++		{ "CallForHelp", "Play", "Calls your team." },
++		{ "Taunt", "Play", "Plays one of your gestures." },
++		{ "Say", "Play", "Says something to everybody." },
++		{ "TeamSay", "Play", "Says something to your team." },
++		{ "AddBots", "Play", "Adds bots, in levels made for fights." },
++		{ "SetName", "Play", "What you are called." },
++		{ "PlayerList", "Play", "Names of who is playing." },
++		{ "ShowScores", "Play", "Shows the scores. Again to hide them." },
++		{ "Ping", "Play", "How long the server takes to answer." },
++		{ "BehindView", "View", "Looks at you from behind. 0 goes back." },
++		{ "UToggleBehindView", "View", "Looks at you from behind. Again to go back." },
++		{ "FOV", "View", "How much you see to the sides. 90 is normal." },
++		{ "SetDesiredFOV", "View", "How much you see to the sides, and keeps it." },
++		{ "ChangeCrosshair", "View", "The next crosshair." },
++		{ "ChangeHud", "View", "The next kind of display." },
++		{ "SetHand", "View", "Which side the gun is on." },
++		{ "SetBob", "View", "How much the gun sways as you walk." },
++		{ "SetViewFlash", "View", "Whether the screen flashes when you are hurt." },
++		{ "ViewSelf", "View", "Looks through your own eyes again." },
++		{ "ViewPlayer", "View", "Looks through the eyes of another player." },
++		{ "ViewPlayerNum", "View", "Looks through the eyes of the player with this number." },
++		{ "SnapView", "Controls", "Looks straight ahead after the look button." },
++		{ "StairLook", "Controls", "Looks up and down stairs by itself." },
++		{ "AlwaysMouseLook", "Controls", "Looks around with the mouse all the time." },
++		{ "InvertMouse", "Controls", "Turns up and down around for a mouse." },
++		{ "SetSensitivity", "Controls", "How fast a mouse turns you." },
++		{ "SetAutoAim", "Controls", "How much shots bend towards enemies. 1 is most, 0 is off." },
++		{ "SetDodgeClickTime", "Controls", "How quickly two taps make a dodge, in seconds." },
++		{ "NeverSwitchOnPickup", "Controls", "Whether you keep your gun when you find a better one." },
++		{ "ShowInventory", "Engine", "Lists what you carry in the log." },
++		{ "Profile", "Engine", "Measures the scripts." },
++		{ "CheckLevel", "Engine", "Looks for mistakes in the level." },
++		{ "Admin", "Online", "Sends a command to the server, if you run it." },
++		{ "Kick", "Online", "Removes a player from the server." },
++		{ "UGetConnections", "Online", "Lists who is connected." }
++	};
++
++	// These only make sense to the game itself, or open menus that need a mouse.
++	const char* const Hidden[] = { "Type", "Talk", "TeamTalk", "ShowMenu", "ShowLoadMenu", "ShowSpecialMenu", "ShowUBrowser", "FunctionKey", "ViewUp", "ViewDown", "SetProgressColor",
++		"SetProgressMessage", "SetProgressTime", "ClearProgressMessages", "ForwardUserCommand", "UpdateWideScreen", "Speech", "SetMaxMouseSmoothing", "SetMouseSmoothThreshold" };
++
++	bool OfTheGame(const std::string& package)
++	{
++		for (const char* name : { "engine", "core", "unrealshare", "unreali", "umenu", "uwindow", "ubrowser", "upak" })
++		{
++			if (package == name)
++				return true;
++		}
++		return false;
++	}
++
++	std::string TypeName(UProperty* property)
++	{
++		switch (property->ValueType)
++		{
++		case ExpressionValueType::ValueByte:
++		case ExpressionValueType::ValueInt: return "number";
++		case ExpressionValueType::ValueFloat: return "number";
++		case ExpressionValueType::ValueBool: return "switch";
++		case ExpressionValueType::ValueName: return "name";
++		case ExpressionValueType::ValueString: return "text";
++		case ExpressionValueType::ValueObject: return "class";
++		default: return "";
++		}
++	}
++
++	std::vector<Commands::Command> List;
++	std::map<std::string, size_t> ByName;
++
++	void Add(Commands::Command command)
++	{
++		const std::string key = Lower(command.Name);
++		if (ByName.count(key))
++			return;
++		ByName[key] = List.size();
++		List.push_back(std::move(command));
++	}
++
++	void AddScripts(UObject* target)
++	{
++		if (!target)
++			return;
++		for (UStruct* cls = target->Class; cls; cls = cls->BaseStruct)
++		{
++			for (UField* field = cls->Children; field; field = field->Next)
++			{
++				UFunction* func = UObject::TryCast<UFunction>(field);
++				if (!func || !AllFlags(func->FuncFlags, FunctionFlags::Exec))
++					continue;
++				Commands::Command command;
++				command.Name = func->Name.ToString();
++				if (std::any_of(std::begin(Hidden), std::end(Hidden), [&](const char* name) { return command.Name == name; }))
++					continue;
++				bool possible = true;
++				for (UField* child = func->Children; child; child = child->Next)
++				{
++					UProperty* property = UObject::TryCast<UProperty>(child);
++					if (!property || !AllFlags(property->PropFlags, PropertyFlags::Parm) || AllFlags(property->PropFlags, PropertyFlags::ReturnParm))
++						continue;
++					const std::string type = TypeName(property);
++					possible = possible && !type.empty();
++					command.Parameters.push_back({ Lower(property->Name.ToString()), type, AllFlags(property->PropFlags, PropertyFlags::OptionalParm) });
++				}
++				if (!possible)
++					continue;
++				const std::string package = cls->package ? cls->package->GetPackageName().ToString() : std::string();
++				command.Group = OfTheGame(Lower(package)) ? "Other" : "Mods";
++				if (command.Group == "Mods")
++					command.About = "Comes with " + package + ".";
++				for (const Known& known : KnownCommands)
++				{
++					if (Lower(known.Name) == Lower(command.Name))
++					{
++						command.Name = known.Name;
++						if (command.Group != "Mods")
++							command.Group = known.Group;
++						command.About = known.About;
++					}
++				}
++				// What these take is clearer than their scripts put it
++				const std::string name = Lower(command.Name);
++				if (!command.Parameters.empty())
++				{
++					Commands::Parameter& first = command.Parameters[0];
++					if (name == "summon") first = { "what", "class", false };
++					else if (name == "switchlevel" || name == "switchcooplevel" || name == "localtravel") first = { "level", "level", false };
++					else if (name == "sethand") first = { "side", "side", false };
++					else if (name == "fire" || name == "altfire" || name == "jump") command.Parameters.clear();
++				}
++				Add(std::move(command));
++			}
++		}
++	}
++
++	void Build()
++	{
++		List.clear();
++		ByName.clear();
++		for (const EngineCommand& known : EngineCommands)
++		{
++			Commands::Command command;
++			command.Name = known.Name;
++			command.Group = known.Group;
++			command.About = known.About;
++			std::istringstream in(known.Parameters);
++			for (std::string word; in >> word;)
++				command.Parameters.push_back({ word.substr(0, word.find(':')), word.substr(word.find(':') + 1), false });
++			Add(std::move(command));
++		}
++		for (UObject* target : engine->CommandTargets())
++			AddScripts(target);
++		std::sort(List.begin(), List.end(), [](const Commands::Command& a, const Commands::Command& b) { return Lower(a.Name) < Lower(b.Name); });
++		ByName.clear();
++		for (size_t i = 0; i < List.size(); i++)
++			ByName[Lower(List[i].Name)] = i;
++	}
++
++	void AddUnique(std::vector<std::string>& list, const std::string& text)
++	{
++		if (!text.empty() && std::find(list.begin(), list.end(), text) == list.end())
++			list.push_back(text);
++	}
++
++	// Creatures, guns and items by their full names, those of the mods last
++	const std::vector<std::string>& Things()
++	{
++		static std::vector<std::string> things;
++		if (!things.empty())
++			return things;
++		for (const char* name : { "UnrealShare", "UnrealI", "UPak" })
++		{
++			try
++			{
++				if (!engine->packages->HasPackage(name))
++					continue;
++				Package* package = engine->packages->GetPackage(name);
++				std::vector<std::string> found;
++				for (int i = 0; i < package->GetExportCount(); i++)
++				{
++					if (package->GetExportEntry(i + 1)->ObjClass != 0)
++						continue;
++					UClass* cls = UObject::TryCast<UClass>(package->GetUObject(i + 1));
++					if (!cls || ((uint32_t)cls->ClsFlags & (uint32_t)ClassFlags::Abstract) != 0)
++						continue;
++					bool useful = false;
++					for (UStruct* base = cls; base; base = base->BaseStruct)
++						useful = useful || ((base->Name == "ScriptedPawn" || base->Name == "Inventory" || base->Name == "Decoration" || base->Name == "FlockPawn") && base != cls);
++					if (useful)
++						found.push_back(std::string(name) + "." + cls->Name.ToString());
++				}
++				std::sort(found.begin(), found.end(), [](const std::string& a, const std::string& b) { return Lower(a) < Lower(b); });
++				things.insert(things.end(), found.begin(), found.end());
++			}
++			catch (const std::exception& e)
++			{
++				LogMessage(std::string("Commands: ") + name + ": " + e.what());
++			}
++		}
++		for (const Mods::Mod& mod : Mods::Installed())
++		{
++			for (const std::string& cls : mod.Classes)
++				AddUnique(things, cls);
++		}
++		return things;
++	}
++
++	std::vector<std::string> Said;
++	bool Listening = false;
++
++	void Hear(const std::string& text)
++	{
++		if (Listening && !text.empty() && (Said.empty() || Said.back() != text))
++			Said.push_back(text);
++	}
++}
++
++std::string Commands::Command::Syntax() const
++{
++	std::string text = Name;
++	for (const Parameter& parameter : Parameters)
++	{
++		std::string word = parameter.Type == "switch" ? "1 or 0" : parameter.Type == "side" ? "Left, Center, Right or Hidden" : parameter.Name.size() <= 1 || (parameter.Type == "class" && parameter.Name != "what") ? parameter.Type : parameter.Name;
++		text += parameter.Optional ? " [" + word + "]" : " <" + word + ">";
++	}
++	return text;
++}
++
++const std::vector<const char*>& Commands::Groups()
++{
++	static const std::vector<const char*> groups = { "All", "Cheats", "Levels", "Play", "View", "Controls", "Engine", "Online", "Mods", "Other" };
++	return groups;
++}
++
++const std::vector<Commands::Command>& Commands::All()
++{
++	// The gun in hand and the kind of player decide what there is.
++	static std::vector<UClass*> madeFor;
++	std::vector<UClass*> now;
++	for (UObject* target : engine->CommandTargets())
++		now.push_back(target ? target->Class : nullptr);
++	if (List.empty() || now != madeFor)
++	{
++		madeFor = now;
++		Build();
++	}
++	return List;
++}
++
++const Commands::Command* Commands::Find(const std::string& name)
++{
++	All();
++	const auto found = ByName.find(Lower(name));
++	return found == ByName.end() ? nullptr : &List[found->second];
++}
++
++std::vector<std::string> Commands::Choices(const Command& command)
++{
++	std::vector<std::string> list;
++	if (command.Parameters.empty())
++		return list;
++	const std::string name = Lower(command.Name);
++	const std::string type = command.Parameters[0].Type;
++	UPlayerPawn* player = engine->viewport ? engine->viewport->Actor() : nullptr;
++
++	const auto numbers = [&](std::initializer_list<const char*> values) { list.assign(values.begin(), values.end()); };
++	if (type == "switch") numbers({ "1", "0" });
++	else if (type == "side") numbers({ "Left", "Center", "Right", "Hidden" });
++	else if (type == "stat") numbers({ "render", "audio", "off" });
++	else if (type == "level")
++	{
++		for (const std::string& map : engine->packages->GetMaps())
++			AddUnique(list, std::filesystem::path(map).stem().string());
++		std::sort(list.begin(), list.end(), [](const std::string& a, const std::string& b) { return Lower(a) < Lower(b); });
++	}
++	else if (name == "slomo") numbers({ "0.25", "0.5", "1", "1.5", "2" });
++	else if (name == "setspeed") numbers({ "1", "1.5", "2", "3" });
++	else if (name == "setjumpz") numbers({ "325", "500", "800", "1200" });
++	else if (name == "fov" || name == "setdesiredfov") numbers({ "80", "90", "100", "110", "120" });
++	else if (name == "setautoaim" || name == "setbob") numbers({ "0", "0.5", "1" });
++	else if (name == "addbots") numbers({ "1", "2", "4", "8" });
++	else if (name == "switchweapon") numbers({ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" });
++	else if (name == "summon") list = Things();
++	else if (name == "causeevent" && engine->Level)
++	{
++		std::set<std::string> events;
++		for (UActor* actor : engine->Level->Actors)
++		{
++			if (actor && !actor->bDeleteMe() && !actor->Event().IsNone())
++				events.insert(actor->Event().ToString());
++		}
++		list.assign(events.begin(), events.end());
++	}
++	else if ((name == "getweapon" || name == "activateinventoryitem") && player)
++	{
++		int guard = 0;
++		for (UInventory* item = player->Inventory(); item && guard < 1000; item = item->Inventory(), guard++)
++		{
++			if ((name == "getweapon") == (UObject::TryCast<UWeapon>(item) != nullptr) && (name == "getweapon" || item->bActivatable()))
++				AddUnique(list, UObject::GetUClassFullName(item).ToString());
++		}
++	}
++	else if (type == "class" && engine->Level)
++	{
++		std::set<std::string> kinds;
++		for (UActor* actor : engine->Level->Actors)
++		{
++			if (actor && !actor->bDeleteMe() && actor != player && (UObject::TryCast<UPawn>(actor) || (name == "killall" && UObject::TryCast<UInventory>(actor))))
++				kinds.insert(UObject::GetUClassFullName(actor).ToString());
++		}
++		list.assign(kinds.begin(), kinds.end());
++	}
++	return list;
++}
++
++std::vector<std::string> Commands::Run(const std::string& line)
++{
++	// What the scripts tell the player, whichever display would show it
++	static bool hooked = false;
++	if (!hooked)
++	{
++		hooked = true;
++		Frame::AddTrace("ClientMessage", [](UFunction*, UObject*, const ArrayView<ExpressionValue>& args)
++		{
++			if (Listening && args.size() > 0 && args[0].GetType() == ExpressionValueType::ValueString)
++				Hear(args[0].ToString());
++		});
++	}
++
++	Said.clear();
++	Listening = true;
++	const size_t before = Logger::Get()->GetLog().size();
++	std::string answer;
++	bool known = true;
++	try
++	{
++		uint32_t bits = 0;
++		BitfieldBool found{ &bits, 1 };
++		answer = engine->ConsoleCommand(nullptr, line, found);
++		known = found;
++	}
++	catch (const std::exception& e)
++	{
++		answer = std::string("That went wrong: ") + e.what();
++	}
++	Listening = false;
++
++	std::vector<std::string> said = std::move(Said);
++	Said.clear();
++	if (!answer.empty())
++		said.push_back(answer);
++	size_t at = 0;
++	for (const auto& entry : Logger::Get()->GetLog())
++	{
++		if (at++ >= before && said.size() < 40 && std::find(said.begin(), said.end(), entry.Text) == said.end())
++			said.push_back(entry.Text);
++	}
++	if (said.empty())
++		said.push_back(known ? "Done." : "Unknown command: " + line);
++	return said;
++}
+diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/Commands.h b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/Commands.h
+new file mode 100644
+index 0000000..9667dc6
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/Commands.h
+@@ -0,0 +1,34 @@
++#pragma once
++
++#include <string>
++#include <vector>
++
++// Every command the game understands: those of the engine, and those the scripts of the game and of
++// the mods declare. How the latter are written is read from the scripts themselves.
++class Commands
++{
++public:
++	struct Parameter
++	{
++		std::string Name, Type;
++		bool Optional = false;
++	};
++	struct Command
++	{
++		std::string Name, Group, About;
++		std::vector<Parameter> Parameters;
++
++		std::string Syntax() const;
++		bool Needs() const { return !Parameters.empty() && !Parameters[0].Optional; }
++	};
++
++	static const std::vector<const char*>& Groups();	// the first is "All"
++	static const std::vector<Command>& All();
++	static const Command* Find(const std::string& name);
++
++	// What could follow the command: levels, creatures, numbers that make sense. May be empty.
++	static std::vector<std::string> Choices(const Command& command);
++
++	// Runs one line and returns what the game says to it
++	static std::vector<std::string> Run(const std::string& line);
++};
 diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ConsoleGamepad.cpp b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ConsoleGamepad.cpp
 index cda010b..bc7be86 100644
 --- a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ConsoleGamepad.cpp
@@ -19538,12 +20230,1047 @@ index d16bbe0..d707c7f 100644
  };
  
  // The UWP host cannot use XInput inside an AppContainer, so it polls
+diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ConsolePage.cpp b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ConsolePage.cpp
+new file mode 100644
+index 0000000..afb4dbd
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ConsolePage.cpp
+@@ -0,0 +1,341 @@
++#include "Precomp.h"
++#include "MenuPage.h"
++#include "Commands.h"
++#include "HostApp.h"
++#include "Engine.h"
++#include "Packages/Engine/Actors/Info/ULevelInfo.h"
++#include "Utils/Logger.h"
++#include <algorithm>
++#include <cctype>
++#include <deque>
++
++namespace
++{
++	std::string Lower(std::string text)
++	{
++		for (char& c : text)
++			c = (char)std::tolower((unsigned char)c);
++		return text;
++	}
++
++	// What was said and typed stays for as long as the game runs.
++	struct Line { std::string Text; bool Typed = false; };
++	std::deque<Line> Output;
++	std::vector<std::string> Typed;
++
++	void Write(const std::string& text, bool typed = false)
++	{
++		Output.push_back({ text, typed });
++		if (Output.size() > 200)
++			Output.pop_front();
++	}
++
++	// The console as it drops down in Unreal, with its line to type on. The list under it holds every
++	// command, and what can follow the one that was chosen, so that most of it needs no keyboard.
++	class ConsolePage : public MenuPage
++	{
++	public:
++		ConsolePage()
++		{
++			if (Output.empty())
++				Write("Choose a command below, or press X to type one.");
++			Look();
++		}
++
++		~ConsolePage() override
++		{
++			HostApp::ShowKeyboard(false);
++		}
++
++		Next Step(const ConsoleGamepadState& pad, float elapsed) override
++		{
++			Time += elapsed;
++			bool enter = false;
++			while (const uint32_t c = HostApp::NextCharacter())
++			{
++				if (c == 13)
++					enter = true;
++				else if (c == 8)
++					Erase();
++				else if (c >= 32 && c < 0xFFFF && Text.size() < 200)
++				{
++					AddCharacter(c);
++					Look();
++				}
++			}
++			const bool page = pad.PrevWeaponHeld, nextPage = pad.NextWeaponHeld;
++			const bool lb = PrevTab(page), rb = NextTab(nextPage), x = Keyboard(pad.FireHeld), y = Go(pad.UseItemHeld);
++			if (enter)
++			{
++				HostApp::ShowKeyboard(false);
++				return RunText();
++			}
++			// The keyboard has the pad while it is up.
++			if (HostApp::KeyboardUp())
++				return Next::Stay;
++
++			const int count = (int)Rows.size();
++			if (count > 0)
++			{
++				if (pad.Up) Index = (Index + count - 1) % count;
++				if (pad.Down) Index = (Index + 1) % count;
++			}
++			if (lb != rb && !Chosen)
++			{
++				const int groups = (int)Commands::Groups().size();
++				do
++					Group = (Group + (rb ? 1 : groups - 1)) % groups;
++				while (Group != 0 && Empty(Group));
++				Text.clear();
++				Look();
++			}
++			else if (lb != rb && count > 0)
++			{
++				Index = std::clamp(Index + (rb ? PageRows : -PageRows), 0, count - 1);
++			}
++			if ((pad.Left || pad.Right) && !Typed.empty())
++			{
++				Past = std::clamp(Past + (pad.Left ? -1 : 1), 0, (int)Typed.size());
++				Text = Past < (int)Typed.size() ? Typed[Past] : "";
++				Look();
++			}
++			if (x)
++				HostApp::ShowKeyboard(true);
++			if (y && !Text.empty())
++				return RunText();
++			if (pad.Back)
++			{
++				if (Text.empty())
++					return Next::Back;
++				// Back by one word, so that a wrong choice costs one press
++				while (!Text.empty() && Text.back() == ' ') Text.pop_back();
++				while (!Text.empty() && Text.back() != ' ') Text.pop_back();
++				Look();
++				return Next::Stay;
++			}
++			if (pad.Confirm)
++				return Choose();
++			return Next::Stay;
++		}
++
++		void Draw(MenuPainter& paint, RenderSubsystem&) override
++		{
++			const float left = 40.0f, w = paint.Width() - 80.0f, top = 48.0f, bottom = 720.0f - StatusHeight - 12.0f;
++			paint.Frame(left, top, w, bottom - top, "Console");
++
++			// What was said
++			const float outTop = top + MenuPainter::TitleHeight + 8.0f, outHeight = 196.0f, lineHeight = 21.0f;
++			paint.Inset(left + 12.0f, outTop, w - 24.0f, outHeight, true);
++			std::vector<Line> lines;
++			for (const Line& line : Output)
++			{
++				for (const std::string& part : paint.Wrap(line.Text, 16.0f, w - 60.0f))
++					lines.push_back({ part, line.Typed });
++			}
++			const int fit = (int)((outHeight - 12.0f) / lineHeight);
++			for (int i = std::max(0, (int)lines.size() - fit), row = 0; i < (int)lines.size(); i++, row++)
++				paint.Text(lines[i].Text, left + 26.0f, outTop + 7.0f + row * lineHeight, 16.0f, lines[i].Typed ? MenuGold : MenuGrey);
++
++			// The line to type on
++			const float boxTop = outTop + outHeight + 8.0f;
++			paint.Inset(left + 12.0f, boxTop, w - 24.0f, 34.0f, false);
++			const bool lit = std::fmod(Time, 1.0f) < 0.6f;
++			std::string shown = "(> " + Text;
++			while (shown.size() > 4 && paint.TextWidth(shown, 19.0f) > w - 70.0f)
++				shown.erase(3, 1);
++			paint.Text(shown, left + 24.0f, boxTop + 5.0f, 19.0f, MenuInk, false);
++			if (lit)
++				paint.Box(left + 26.0f + paint.TextWidth(shown, 19.0f), boxTop + 7.0f, 10.0f, 20.0f, MenuInk);
++
++			// The commands
++			float listTop = boxTop + 44.0f;
++			if (!Chosen)
++			{
++				std::vector<std::string> names;
++				int open = 0;
++				for (int i = 0; i < (int)Commands::Groups().size(); i++)
++				{
++					if (i != 0 && Empty(i))
++						continue;
++					if (i == Group)
++						open = (int)names.size();
++					names.push_back(Commands::Groups()[i]);
++				}
++				MenuTabs(paint, names, open, left + 12.0f, left + w - 12.0f, listTop, 32.0f);
++				listTop += 34.0f;
++			}
++			const float listHeight = bottom - 12.0f - listTop, rowHeight = 28.0f;
++			paint.Inset(left + 12.0f, listTop, w - 24.0f, listHeight, true);
++			PageRows = std::max(1, (int)((listHeight - 10.0f) / rowHeight));
++			const int count = (int)Rows.size();
++			First = MenuScroll(First, Index, count, PageRows);
++			const float column = left + 26.0f + (Chosen ? 0.0f : 430.0f);
++			for (int i = First; i < std::min(count, First + PageRows); i++)
++			{
++				const float y = listTop + 6.0f + (i - First) * rowHeight;
++				const bool selected = i == Index;
++				if (selected)
++					MenuRowBox(paint, left + 18.0f, y, w - 40.0f, rowHeight - 1.0f);
++				if (Chosen)
++				{
++					paint.Text(paint.Fit(Rows[i], 17.0f, w - 80.0f), left + 28.0f, y + 3.0f, 17.0f, selected ? MenuWhite : MenuGrey);
++					continue;
++				}
++				const Commands::Command* command = Commands::Find(Rows[i]);
++				if (!command)
++					continue;
++				paint.Text(paint.Fit(command->Syntax(), 17.0f, 410.0f), left + 28.0f, y + 3.0f, 17.0f, selected ? MenuWhite : MenuGold);
++				paint.Text(paint.Fit(command->About, 16.0f, left + w - 40.0f - column), column, y + 4.0f, 16.0f, selected ? MenuWhite : MenuGrey);
++			}
++			if (count == 0)
++				paint.Text(Chosen ? "Press X to type the rest, for example a number or a name." : "No command starts like that. Y tries it anyway.", left + 28.0f, listTop + 10.0f, 17.0f, MenuDim);
++			MenuScrollBar(paint, left + w - 22.0f, listTop + 6.0f, listHeight - 12.0f, First, count, PageRows);
++
++			Help = Chosen ? Chosen->Syntax() + "   " + Chosen->About : "< and > on the D-pad bring back what you typed before.";
++			const Commands::Command* here = !Chosen && Index < count ? Commands::Find(Rows[Index]) : nullptr;
++			Hints = { { "A", here && !here->Needs() ? "Run" : Chosen ? "Run with this" : "Choose", count > 0 }, { "X", "Type" }, { "Y", "Run line", !Text.empty() } };
++			if (!Chosen)
++				Hints.push_back({ "LB RB", "Group" });
++			Hints.push_back({ "B", Text.empty() ? "Back" : "Erase" });
++		}
++
++	private:
++		bool Empty(int group) const
++		{
++			for (const Commands::Command& command : Commands::All())
++			{
++				if (command.Group == Commands::Groups()[group])
++					return false;
++			}
++			return true;
++		}
++
++		void AddCharacter(uint32_t c)
++		{
++			if (c < 0x80)
++			{
++				Text += (char)c;
++				return;
++			}
++			if (c < 0x800)
++			{
++				Text += (char)(0xC0 | (c >> 6));
++			}
++			else
++			{
++				Text += (char)(0xE0 | (c >> 12));
++				Text += (char)(0x80 | ((c >> 6) & 0x3F));
++			}
++			Text += (char)(0x80 | (c & 0x3F));
++		}
++
++		void Erase()
++		{
++			while (!Text.empty() && ((unsigned char)Text.back() & 0xC0) == 0x80)
++				Text.pop_back();
++			if (!Text.empty())
++				Text.pop_back();
++			Look();
++		}
++
++		// Which rows go with what is on the line
++		void Look()
++		{
++			Rows.clear();
++			Index = First = 0;
++			const size_t space = Text.find(' ');
++			const Commands::Command* found = space == std::string::npos ? nullptr : Commands::Find(Text.substr(0, space));
++			if (found)
++				Copy = *found;		// the list is made anew when the gun or the player changes
++			Chosen = found ? &Copy : nullptr;
++			if (Chosen)
++			{
++				const std::string rest = Lower(Text.substr(space + 1));
++				if (rest.find(' ') != std::string::npos)
++					return;
++				for (int pass = 0; pass < 2; pass++)
++				{
++					for (const std::string& choice : Commands::Choices(*Chosen))
++					{
++						const size_t at = Lower(choice).find(rest);
++						const bool starts = at == 0 || (at != std::string::npos && at > 0 && choice[at - 1] == '.');
++						if (pass == 0 ? starts : at != std::string::npos && !starts)
++							Rows.push_back(choice);
++					}
++				}
++				return;
++			}
++			const std::string start = Lower(Text);
++			for (int pass = 0; pass < 2; pass++)
++			{
++				for (const Commands::Command& command : Commands::All())
++				{
++					// Typing looks through all of them
++					if (start.empty() && Group != 0 && command.Group != Commands::Groups()[Group])
++						continue;
++					const size_t at = Lower(command.Name).find(start);
++					if (pass == 0 ? at == 0 : at != std::string::npos && at > 0)
++						Rows.push_back(command.Name);
++				}
++			}
++		}
++
++		Next Choose()
++		{
++			if (Index >= (int)Rows.size())
++				return Next::Stay;
++			if (Chosen)
++			{
++				Text = Chosen->Name + " " + Rows[Index];
++				return RunText();
++			}
++			const Commands::Command* command = Commands::Find(Rows[Index]);
++			if (!command)
++				return Next::Stay;
++			Text = command->Name;
++			if (!command->Needs())
++				return RunText();
++			Text += " ";
++			Look();
++			if (Rows.empty())
++				HostApp::ShowKeyboard(true);
++			return Next::Stay;
++		}
++
++		Next RunText()
++		{
++			std::string line = Text;
++			while (!line.empty() && line.back() == ' ') line.pop_back();
++			while (!line.empty() && line.front() == ' ') line.erase(0, 1);
++			Text.clear();
++			if (line.empty())
++			{
++				Look();
++				return Next::Stay;
++			}
++			Typed.erase(std::remove(Typed.begin(), Typed.end(), line), Typed.end());
++			Typed.push_back(line);
++			Past = (int)Typed.size();
++			Write("(> " + line, true);
++			for (const std::string& said : Commands::Run(line))
++				Write(said);
++			Look();
++			// The way to another level does not lead through this window.
++			const bool leaving = !engine->ClientTravelInfo.URL.Map.empty() || (engine->LevelInfo && !engine->LevelInfo->NextURL().empty());
++			return leaving ? Next::Close : Next::Stay;
++		}
++
++		std::string Text;
++		std::vector<std::string> Rows;
++		Commands::Command Copy;
++		const Commands::Command* Chosen = nullptr;
++		int Group = 0, Index = 0, First = 0, PageRows = 8, Past = (int)Typed.size();
++		float Time = 0.0f;
++		Press PrevTab, NextTab, Keyboard, Go;
++	};
++}
++
++std::unique_ptr<MenuPage> MenuPage::Console()
++{
++	return std::make_unique<ConsolePage>();
++}
+diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/HostApp.h b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/HostApp.h
+new file mode 100644
+index 0000000..4b2b59d
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/HostApp.h
+@@ -0,0 +1,26 @@
++#pragma once
++
++#include <cstdint>
++#include <string>
++
++// What only the app around the engine can do. The app implements these, and so does the test bench.
++namespace HostApp
++{
++	// The system's keyboard on the screen. A plugged in one sends its letters as well, for as long as
++	// the keyboard is asked for.
++	void ShowKeyboard(bool show);
++	bool KeyboardUp();
++	uint32_t NextCharacter();	// 0 when there is none; 13 is Enter, 8 is Backspace
++
++	// Copies the log to where the player gets at it. Works in the background.
++	enum class LogCopy { Idle, Busy, Done, Failed };
++	void SendLog();
++	LogCopy SendLogState(std::string& text);
++
++	// Whether the last time ended in a crash, and what the log says about it
++	bool EndedBadly();
++	std::string LastCrash();
++
++	// Asks the system what this console's graphics can do for apps
++	std::string GraphicsReport();
++}
+diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/InventoryPage.cpp b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/InventoryPage.cpp
+new file mode 100644
+index 0000000..63d147f
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/InventoryPage.cpp
+@@ -0,0 +1,246 @@
++#include "Precomp.h"
++#include "MenuPage.h"
++#include "Engine.h"
++#include "Packages/Core/UClass.h"
++#include "Packages/Engine/Actors/Inventory/UWeapon.h"
++#include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
++#include "Packages/Engine/Resources/Textures/UTexture.h"
++#include "Packages/Engine/UViewport.h"
++#include "Render/ItemPreview.h"
++#include "RenderDevice/RenderDevice.h"
++#include "Utils/Logger.h"
++#include "VM/ScriptCall.h"
++#include <algorithm>
++#include <cctype>
++#include <cmath>
++
++namespace
++{
++	const char* const Kinds[] = { "Everything", "Weapons", "Ammunition", "Items", "Armor" };
++
++	class InventoryPage : public MenuPage
++	{
++	public:
++		InventoryPage() { Collect(); }
++
++		Next Step(const ConsoleGamepadState& pad, float elapsed) override
++		{
++			Time += elapsed;
++			const bool lb = Before(pad.PrevWeaponHeld), rb = After(pad.NextWeaponHeld), y = All(pad.UseItemHeld);
++			if (pad.Back)
++				return Next::Back;
++			if (lb != rb)
++			{
++				Kind = (Kind + (rb ? 1 : (int)std::size(Kinds) - 1)) % (int)std::size(Kinds);
++				Index = First = 0;
++				Collect();
++			}
++			if (y)
++			{
++				ShowAll = !ShowAll;
++				Collect();
++			}
++			const int count = (int)Things.size();
++			if (count > 0)
++			{
++				if (pad.Up) Index = (Index + count - 1) % count;
++				if (pad.Down) Index = (Index + 1) % count;
++			}
++			if (pad.Confirm && Index < count)
++				return Use(Things[Index]);
++			return Next::Stay;
++		}
++
++		void Draw(MenuPainter& paint, RenderSubsystem& render) override
++		{
++			const float w = 980.0f, left = paint.Width() * 0.5f - w * 0.5f, top = 58.0f, bottom = 720.0f - StatusHeight - 14.0f, rowHeight = 44.0f;
++			const float tabY = top + MenuPainter::TitleHeight + 10.0f, pageTop = tabY + 32.0f;
++			paint.Frame(left, top, w, bottom - top, "Inventory");
++			paint.Raised(left + 14.0f, pageTop - 2.0f, w - 28.0f, bottom - pageTop - 10.0f, 1.9f);
++			MenuTabs(paint, std::vector<std::string>(std::begin(Kinds), std::end(Kinds)), Kind, left + 14.0f, left + w - 14.0f, tabY, 32.0f);
++
++			const float boxTop = pageTop + 12.0f, boxHeight = bottom - 24.0f - boxTop, listLeft = left + 28.0f, listWidth = w * 0.55f;
++			paint.Inset(listLeft, boxTop, listWidth, boxHeight, true);
++			const int count = (int)Things.size(), rows = std::max(1, (int)((boxHeight - 12.0f) / rowHeight));
++			First = MenuScroll(First, Index, count, rows);
++			for (int i = First; i < std::min(count, First + rows); i++)
++			{
++				UInventory* item = Things[i];
++				const float y = boxTop + 8.0f + (i - First) * rowHeight;
++				const bool selected = i == Index;
++				if (selected)
++					MenuRowBox(paint, listLeft + 6.0f, y, listWidth - 18.0f, rowHeight - 2.0f);
++				// All guns share one icon, so they show themselves.
++				const bool gun = UObject::TryCast<UWeapon>(item) != nullptr;
++				UTexture* icon = item->Icon();
++				if (gun && ItemPreview::Draw(render, item->Class, (listLeft + 44.0f) / paint.Width(), (y + 21.0f) / paint.Height(), 23.0f / paint.Height(), 0.0f))
++					icon = nullptr;
++				if (icon)
++				{
++					const float us = (float)icon->USize(), vs = (float)icon->VSize(), wide = us > vs ? 60.0f : 38.0f;
++					paint.Picture(icon, listLeft + 14.0f + (60.0f - wide) * 0.5f, y + 2.0f, wide, 38.0f, 0.0f, 0.0f, us, vs, vec4(1.0f), 0);
++				}
++				paint.Text(paint.Fit(Name(item), 19.0f, listWidth - 210.0f), listLeft + 86.0f, y + 9.0f, 19.0f, selected ? MenuWhite : MenuGrey);
++				paint.TextRight(Amount(item), listLeft + listWidth - 24.0f, y + 9.0f, 18.0f, selected ? MenuGold : MenuDim);
++			}
++			MenuScrollBar(paint, listLeft + listWidth - 11.0f, boxTop + 6.0f, boxHeight - 12.0f, First, count, rows);
++			if (count == 0)
++				paint.Text("Nothing of this kind", listLeft + 20.0f, boxTop + 14.0f, 19.0f, MenuDim);
++
++			const float infoLeft = listLeft + listWidth + 16.0f, infoWidth = left + w - 28.0f - infoLeft;
++			UInventory* chosen = Index < count ? Things[Index] : nullptr;
++			if (chosen)
++			{
++				paint.Bold(true);
++				paint.Text(paint.Fit(Name(chosen), 21.0f, infoWidth), infoLeft, boxTop + 2.0f, 21.0f, MenuInk, false);
++				paint.Bold(false);
++				const float stageTop = boxTop + 36.0f, stageHeight = 230.0f, x = infoLeft + infoWidth * 0.5f, y = stageTop + stageHeight * 0.5f;
++				paint.Inset(infoLeft, stageTop, infoWidth, stageHeight, true);
++				if (!ItemPreview::Draw(render, chosen->Class, x / paint.Width(), y / paint.Height(), stageHeight * 0.42f / paint.Height(), std::fmod(Time * 0.1f, 1.0f)))
++					paint.TextCenter("no picture", x, y - 10.0f, 16.0f, MenuDim);
++				float at = stageTop + stageHeight + 12.0f;
++				for (const std::string& line : Facts(chosen))
++				{
++					for (const std::string& part : paint.Wrap(line, 17.0f, infoWidth))
++					{
++						paint.Text(part, infoLeft, at, 17.0f, MenuInk, false);
++						at += 23.0f;
++					}
++				}
++			}
++
++			Help = Left > 0 && !ShowAll ? std::to_string(Left) + (Left == 1 ? " thing is" : " things are") + " not shown: they have no picture and only serve the scripts." : std::to_string(count) + (count == 1 ? " thing" : " things");
++			const bool gun = chosen && UObject::TryCast<UWeapon>(chosen);
++			Hints = { { "A", gun ? "Take in hand" : "Use", gun || (chosen && chosen->bActivatable()) }, { "Y", ShowAll ? "Hide the rest" : "Show the rest", ShowAll || Left > 0 }, { "LB RB", "Kind" }, { "B", "Back" } };
++		}
++
++	private:
++		static std::string Name(UInventory* item)
++		{
++			std::string name = item->ItemName();
++			if (name.empty())
++				name = item->Class->Name.ToString();
++			// "StingerAmmo" reads better as "Stinger Ammo".
++			for (size_t i = 1; i < name.size(); i++)
++			{
++				if (std::isupper((unsigned char)name[i]) && std::islower((unsigned char)name[i - 1]))
++					name.insert(i++, " ");
++			}
++			name[0] = (char)std::toupper((unsigned char)name[0]);
++			return name;
++		}
++
++		static bool IsAmmo(UInventory* item) { return item->IsA("Ammo"); }
++
++		static std::string Amount(UInventory* item)
++		{
++			if (UObject::TryCast<UWeapon>(item))
++			{
++				UInventory* ammo = UObject::TryCast<UInventory>(item->GetUObject("AmmoType"));
++				return ammo ? std::to_string((int)ammo->GetInt("AmmoAmount")) : "";
++			}
++			if (IsAmmo(item))
++				return std::to_string((int)item->GetInt("AmmoAmount")) + " / " + std::to_string((int)item->GetInt("MaxAmmo"));
++			if (item->HasProperty("NumCopies") && (int)item->GetInt("NumCopies") > 0)
++				return "x " + std::to_string((int)item->GetInt("NumCopies") + 1);
++			if (item->Charge() > 0)
++				return std::to_string(item->Charge());
++			return "";
++		}
++
++		static std::vector<std::string> Facts(UInventory* item)
++		{
++			std::vector<std::string> facts;
++			if (UObject::TryCast<UWeapon>(item))
++			{
++				if (UInventory* ammo = UObject::TryCast<UInventory>(item->GetUObject("AmmoType")))
++					facts.push_back("Fires " + Name(ammo) + ", " + std::to_string((int)ammo->GetInt("AmmoAmount")) + " of " + std::to_string((int)ammo->GetInt("MaxAmmo")) + ".");
++				facts.push_back("Number " + std::to_string((int)item->InventoryGroup()) + " on a keyboard.");
++			}
++			if (item->bIsAnArmor() && item->ArmorAbsorption() > 0)
++				facts.push_back("Takes " + std::to_string(item->ArmorAbsorption()) + "% of a hit. " + std::to_string(item->Charge()) + " left.");
++			else if (item->Charge() > 0)
++				facts.push_back("Charge: " + std::to_string(item->Charge()));
++			if (item->bActive())
++				facts.push_back("Is switched on.");
++			facts.push_back(UObject::GetUClassFullName(item).ToString());
++			return facts;
++		}
++
++		void Collect()
++		{
++			Things.clear();
++			Left = 0;
++			UPlayerPawn* player = engine->viewport ? engine->viewport->Actor() : nullptr;
++			int guard = 0;
++			for (UInventory* item = player ? player->Inventory() : nullptr; item && guard < 2000; item = item->Inventory(), guard++)
++			{
++				if (item->bDeleteMe())
++					continue;
++				const bool gun = UObject::TryCast<UWeapon>(item) != nullptr, ammo = IsAmmo(item), armor = item->bIsAnArmor();
++				if (Kind != 0 && !(Kind == 1 ? gun : Kind == 2 ? ammo : Kind == 4 ? armor : !gun && !ammo && !armor))
++					continue;
++				// Mods count things with items nobody is meant to see. They come without a picture.
++				if (!gun && !item->Icon() && !(ammo && !item->ItemName().empty()))
++				{
++					Left++;
++					if (!ShowAll)
++						continue;
++				}
++				Things.push_back(item);
++			}
++			std::stable_sort(Things.begin(), Things.end(), [](UInventory* a, UInventory* b)
++			{
++				const auto order = [](UInventory* item) { return UObject::TryCast<UWeapon>(item) ? 0 : IsAmmo(item) ? 3 : item->bIsAnArmor() ? 1 : 2; };
++				const int x = order(a), y = order(b);
++				if (x != y) return x < y;
++				if (x == 0 && a->InventoryGroup() != b->InventoryGroup()) return a->InventoryGroup() < b->InventoryGroup();
++				return Name(a) < Name(b);
++			});
++			Index = std::clamp(Index, 0, std::max(0, (int)Things.size() - 1));
++		}
++
++		Next Use(UInventory* item)
++		{
++			UPlayerPawn* player = engine->viewport ? engine->viewport->Actor() : nullptr;
++			if (!player || player->Health() <= 0 || item->bDeleteMe())
++				return Next::Stay;
++			try
++			{
++				if (UWeapon* gun = UObject::TryCast<UWeapon>(item))
++				{
++					if (gun != player->Weapon())
++					{
++						player->PendingWeapon() = gun;
++						if (player->Weapon())
++							CallEvent(player->Weapon(), "PutDown");
++						else
++							CallEvent(player, "ChangedWeapon");
++					}
++					return Next::Close;
++				}
++				if (!item->bActivatable())
++					return Next::Stay;
++				player->SelectedItem() = item;
++				CallEvent(item, "Activate");
++				return Next::Close;
++			}
++			catch (const std::exception& e)
++			{
++				LogMessage(std::string("Inventory page: ") + e.what());
++			}
++			return Next::Close;
++		}
++
++		std::vector<UInventory*> Things;
++		int Kind = 0, Index = 0, First = 0, Left = 0;
++		bool ShowAll = false;
++		float Time = 0.0f;
++		Press Before, After, All;
++	};
++}
++
++std::unique_ptr<MenuPage> MenuPage::Inventory()
++{
++	return std::make_unique<InventoryPage>();
++}
+diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/MenuPage.h b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/MenuPage.h
+new file mode 100644
+index 0000000..2b3c456
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/MenuPage.h
+@@ -0,0 +1,39 @@
++#pragma once
++
++#include "UI/ConsoleMenu/ConsoleGamepad.h"
++#include "UI/ConsoleOverlay/MenuParts.h"
++#include <memory>
++#include <string>
++#include <vector>
++
++class RenderSubsystem;
++
++// A page of the menu that looks after itself. The engine opens it, passes on the pad and draws the
++// status line that the page asks for.
++class MenuPage
++{
++public:
++	enum class Next { Stay, Back, Close };
++
++	virtual ~MenuPage() = default;
++	virtual Next Step(const ConsoleGamepadState& pad, float elapsed) = 0;
++	virtual void Draw(MenuPainter& paint, RenderSubsystem& render) = 0;
++
++	std::string Help;
++	std::vector<Hint> Hints;
++
++	static std::unique_ptr<MenuPage> Console();
++	static std::unique_ptr<MenuPage> Inventory();
++	static std::unique_ptr<MenuPage> ModSets();
++	static std::unique_ptr<MenuPage> SendLog();
++	static std::unique_ptr<MenuPage> AfterCrash();
++	static std::unique_ptr<MenuPage> GraphicsReport();
++
++protected:
++	// The buttons that the pad only reports as held. True in the frame they go down.
++	struct Press
++	{
++		bool Was = true;	// whatever was held when the page opened does not count
++		bool operator()(bool held) { const bool now = held && !Was; Was = held; return now; }
++	};
++};
+diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ModSets.cpp b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ModSets.cpp
+new file mode 100644
+index 0000000..a516a58
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ModSets.cpp
+@@ -0,0 +1,353 @@
++#include "Precomp.h"
++#include "MenuPage.h"
++#include "Balance.h"
++#include "HostApp.h"
++#include "Mods.h"
++#include "Engine.h"
++#include "Utils/Logger.h"
++#include <algorithm>
++#include <cctype>
++#include <fstream>
++#include <set>
++#include <sstream>
++
++namespace
++{
++	std::string Lower(std::string text)
++	{
++		for (char& c : text)
++			c = (char)std::tolower((unsigned char)c);
++		return text;
++	}
++
++	// Which mods and mutators are on together
++	struct Set
++	{
++		std::string Name, About;
++		std::set<std::string> Keys, Classes;	// classes in small letters
++		bool Own = false;
++	};
++
++	// The suggestions. "Needs" says what has to be there for one to make sense, any of them.
++	// Mods can be named one by one, or * for all, *creatures and *guns for those that bring such.
++	struct Suggestion { const char* Name; const char* About; const char* Needs; const char* Keys; const char* Classes; };
++	const Suggestion Suggestions[] = {
++		{ "Original Unreal", "Nothing added, only the game as it came in 1998. Good for a first time through the campaign.", "", "", "" },
++		{ "Unreal Nightmare", "What the Nightmare campaign was made for: its own monsters, guns and upgrades, and nothing that gets in their way.", "@nightmare", "", "upakfix" },
++		{ "Return to Na Pali", "The marines, spiders and predators of the expansion, and its guns, in every level.", "upakguns spinner predator marines", "upakguns spinner predator marines", "upakfix" },
++		{ "Co-op server night", "The mix of the old HyperCoop servers: Kari's co-op mod, the Aura weapons and creatures, and the Stinger pack. Loud and generous.", "akcoop2 aura stingpack", "rift homage akcoop2 aura auraarmy aurabelt auragame1 stingpack upakguns ob4tnt jtool3 multistinger cookie", "akcoop2.akcoop upakfix" },
++		{ "Monster hunt", "Every creature there is, against guns that do not make it too easy.", "zombi quake doom jurassic hunters krall auraarmy asgard2 living3 jojje rift", "*creatures homage", "" },
++		{ "Zombie night", "The dead walk Na Pali. With the guns of the nineties to stop them.", "zombi zombi2", "zombi zombi2 homage", "" },
++		{ "The nineties", "Doom and Quake monsters, homage guns and the classic versions of Unreal's own.", "doom quake", "homage doom quake", "oldweapons.oldmutator" },
++		{ "Tournament", "The guns of Unreal Tournament lie in the levels instead of the usual ones.", "utweapons", "utweapons", "utweapons.utweapons" },
++		{ "Gun collector", "Every gun and item there is. The shop is at its fullest.", "aura stingpack agepack pwnpack utweapons uzi m4 homage", "*guns", "" },
++		{ "One hit", "InstaGib: one hit is enough, for them and for you. New creatures to try it on.", "utweapons", "rift", "utweapons.instagib" },
++		{ "Everything", "All mods at once. Wild, and heavier on the console.", "", "*", "upakfix" }
++	};
++
++	bool Named(const std::string& list, const std::string& word)
++	{
++		std::istringstream in(list);
++		for (std::string part; in >> part;)
++		{
++			if (part == word)
++				return true;
++		}
++		return false;
++	}
++
++	std::string File() { return engine->LaunchInfo.gameRootFolder + "/System/mod-sets.txt"; }
++
++	std::vector<Set> Sets()
++	{
++		std::vector<Set> sets;
++		std::ifstream file(File());
++		for (std::string line; std::getline(file, line);)
++		{
++			while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
++				line.pop_back();
++			if (line.size() > 2 && line.front() == '[' && line.back() == ']')
++			{
++				sets.push_back({ line.substr(1, line.size() - 2), "One of yours.", {}, {}, true });
++				continue;
++			}
++			const size_t is = line.find('=');
++			if (sets.empty() || is == std::string::npos)
++				continue;
++			(line.compare(0, is, "mod") == 0 ? sets.back().Keys : sets.back().Classes).insert(line.substr(is + 1));
++		}
++
++		for (const Suggestion& suggestion : Suggestions)
++		{
++			const std::string needs = suggestion.Needs, keys = suggestion.Keys, classes = suggestion.Classes;
++			bool fits = needs.empty() || (Named(needs, "@nightmare") && Balance::CampaignInstalled());
++			Set set{ suggestion.Name, suggestion.About, {}, {}, false };
++			for (const Mods::Mod& mod : Mods::Installed())
++			{
++				fits = fits || Named(needs, mod.Key);
++				if (Named(keys, "*") || Named(keys, mod.Key) || (Named(keys, "*creatures") && !mod.Creatures.empty()) || (Named(keys, "*guns") && !mod.Goods.empty()))
++					set.Keys.insert(mod.Key);
++			}
++			for (const Mods::Mutator& mutator : Mods::Mutators())
++			{
++				const std::string cls = Lower(mutator.Class);
++				if (Named(classes, cls) || Named(classes, cls.substr(0, cls.find('.'))))
++					set.Classes.insert(cls);
++			}
++			if (fits)
++				sets.push_back(set);
++		}
++		return sets;
++	}
++
++	Set Current()
++	{
++		Set set;
++		for (const Mods::Mod& mod : Mods::Installed())
++		{
++			if (mod.On)
++				set.Keys.insert(mod.Key);
++		}
++		for (const Mods::Mutator& mutator : Mods::Mutators())
++		{
++			if (mutator.On)
++				set.Classes.insert(Lower(mutator.Class));
++		}
++		return set;
++	}
++
++	void Use(const Set& set)
++	{
++		for (int i = 0; i < (int)Mods::Installed().size(); i++)
++		{
++			if (Mods::Installed()[i].On != (set.Keys.count(Mods::Installed()[i].Key) != 0))
++				Mods::SwitchMod(i);
++		}
++		for (int i = 0; i < (int)Mods::Mutators().size(); i++)
++		{
++			if (Mods::Mutators()[i].On != (set.Classes.count(Lower(Mods::Mutators()[i].Class)) != 0))
++				Mods::SwitchMutator(i);
++		}
++		engine->ModsChanged();
++		LogMessage("Mod sets: using " + set.Name);
++	}
++
++	void Save(const std::vector<Set>& sets)
++	{
++		std::ofstream file(File(), std::ios::trunc);
++		for (const Set& set : sets)
++		{
++			if (!set.Own)
++				continue;
++			file << "[" << set.Name << "]\n";
++			for (const std::string& key : set.Keys)
++				file << "mod=" << key << "\n";
++			for (const std::string& cls : set.Classes)
++				file << "mutator=" << cls << "\n";
++		}
++	}
++
++	class ModSetsPage : public MenuPage
++	{
++	public:
++		ModSetsPage() : List(Sets()), Now(Current())
++		{
++			for (int i = 0; i < (int)List.size(); i++)
++			{
++				if (IsOn(List[i]))
++				{
++					Index = i + 1;
++					break;
++				}
++			}
++		}
++
++		~ModSetsPage() override { HostApp::ShowKeyboard(false); }
++
++		Next Step(const ConsoleGamepadState& pad, float) override
++		{
++			const bool remove = Remove(pad.UseItemHeld), rename = Rename(pad.FireHeld);
++			while (const uint32_t c = HostApp::NextCharacter())
++			{
++				if (Naming < 0)
++					continue;
++				std::string& name = List[Naming].Name;
++				if (c == 13)
++					StopNaming();
++				else if (c == 8 && !name.empty())
++					name.pop_back();
++				else if (c >= 32 && c < 127 && c != '[' && c != ']' && name.size() < 32)
++					name += (char)c;
++				if (Naming < 0)
++					break;
++			}
++			if (Naming >= 0)
++			{
++				if (HostApp::KeyboardUp())
++				{
++					Waited = 0;
++					return Next::Stay;
++				}
++				// It takes a moment to come up. With no answer the name stays as it is.
++				if (pad.Back || pad.Confirm || ++Waited > 90)
++					StopNaming();
++				return Next::Stay;
++			}
++			if (pad.Back)
++				return Next::Back;
++			const int count = (int)List.size() + 1;
++			if (pad.Up) Index = (Index + count - 1) % count;
++			if (pad.Down) Index = (Index + 1) % count;
++			const bool own = Index > 0 && List[Index - 1].Own;
++			if (own && remove)
++			{
++				List.erase(List.begin() + (Index - 1));
++				Index = std::min(Index, (int)List.size());
++				Save(List);
++			}
++			else if (own && rename)
++			{
++				StartNaming(Index - 1);
++			}
++			else if (pad.Confirm && Index == 0)
++			{
++				Set set = Now;
++				set.Own = true;
++				set.About = "One of yours.";
++				for (int number = 1; set.Name.empty(); number++)
++				{
++					const std::string name = "My set " + std::to_string(number);
++					if (std::none_of(List.begin(), List.end(), [&](const Set& other) { return other.Name == name; }))
++						set.Name = name;
++				}
++				List.insert(List.begin(), set);
++				Save(List);
++				Index = 1;
++				StartNaming(0);
++			}
++			else if (pad.Confirm)
++			{
++				Use(List[Index - 1]);
++				Now = Current();
++			}
++			return Next::Stay;
++		}
++
++		void Draw(MenuPainter& paint, RenderSubsystem&) override
++		{
++			const float w = 980.0f, left = paint.Width() * 0.5f - w * 0.5f, top = 58.0f, bottom = 720.0f - StatusHeight - 14.0f, rowHeight = 36.0f;
++			paint.Frame(left, top, w, bottom - top, "Mod Sets");
++			const float boxTop = top + MenuPainter::TitleHeight + 14.0f, boxHeight = bottom - 16.0f - boxTop, listLeft = left + 16.0f, listWidth = w * 0.42f;
++			paint.Inset(listLeft, boxTop, listWidth, boxHeight, true);
++			const int count = (int)List.size() + 1, rows = std::max(1, (int)((boxHeight - 12.0f) / rowHeight));
++			First = MenuScroll(First, Index, count, rows);
++			for (int i = First; i < std::min(count, First + rows); i++)
++			{
++				const float y = boxTop + 8.0f + (i - First) * rowHeight;
++				const bool selected = i == Index;
++				if (selected)
++					MenuRowBox(paint, listLeft + 6.0f, y, listWidth - 18.0f, rowHeight - 2.0f);
++				if (i == 0)
++				{
++					paint.Text("Save what is on now", listLeft + 20.0f, y + 5.0f, 19.0f, selected ? MenuWhite : MenuGold);
++					continue;
++				}
++				const Set& set = List[i - 1];
++				const bool on = IsOn(set);
++				paint.Text(paint.Fit(set.Name + (Naming == i - 1 ? "_" : ""), 19.0f, listWidth - 150.0f), listLeft + 20.0f, y + 5.0f, 19.0f, selected ? MenuWhite : MenuGrey);
++				paint.TextRight(on ? "in use" : set.Own ? "yours" : "suggested", listLeft + listWidth - 24.0f, y + 6.0f, 16.0f, on ? MenuGold : MenuDim);
++			}
++			MenuScrollBar(paint, listLeft + listWidth - 11.0f, boxTop + 6.0f, boxHeight - 12.0f, First, count, rows);
++
++			const float infoLeft = listLeft + listWidth + 18.0f, infoWidth = left + w - 20.0f - infoLeft;
++			const Set& shown = Index == 0 ? Now : List[Index - 1];
++			float y = boxTop + 2.0f;
++			const auto write = [&](const std::string& text, float size)
++			{
++				for (const std::string& line : paint.Wrap(text, size, infoWidth))
++				{
++					if (y > boxTop + boxHeight - 24.0f)
++						return;
++					paint.Text(line, infoLeft, y, size, MenuInk, false);
++					y += size * 1.38f;
++				}
++				y += 10.0f;
++			};
++			paint.Bold(true);
++			write(Index == 0 ? "On now" : shown.Name, 21.0f);
++			paint.Bold(false);
++			write(Index == 0 ? "Keeps the mods and mutators that are switched on, so that you can come back to them." : shown.About, 18.0f);
++			std::string mods, mutators;
++			for (const Mods::Mod& mod : Mods::Installed())
++			{
++				if (shown.Keys.count(mod.Key))
++					mods += (mods.empty() ? "" : ", ") + mod.Name;
++			}
++			for (const Mods::Mutator& mutator : Mods::Mutators())
++			{
++				if (shown.Classes.count(Lower(mutator.Class)))
++					mutators += (mutators.empty() ? "" : ", ") + mutator.Name;
++			}
++			write("Mods: " + (mods.empty() ? std::string("none") : mods), 17.0f);
++			write("Mutators: " + (mutators.empty() ? std::string("none") : mutators), 17.0f);
++
++			const bool own = Index > 0 && List[Index - 1].Own;
++			Help = "Creatures, guns and mutators follow from the next level or a new game on.";
++			Hints = { { "A", Index == 0 ? "Save" : "Use" } };
++			if (own)
++			{
++				Hints.push_back({ "X", "Rename" });
++				Hints.push_back({ "Y", "Delete" });
++			}
++			Hints.push_back({ "B", "Back" });
++		}
++
++	private:
++		bool IsOn(const Set& set) const
++		{
++			// A set of one's own may name mods that are gone by now.
++			std::set<std::string> keys, classes;
++			for (const Mods::Mod& mod : Mods::Installed())
++			{
++				if (set.Keys.count(mod.Key))
++					keys.insert(mod.Key);
++			}
++			for (const Mods::Mutator& mutator : Mods::Mutators())
++			{
++				if (set.Classes.count(Lower(mutator.Class)))
++					classes.insert(Lower(mutator.Class));
++			}
++			return keys == Now.Keys && classes == Now.Classes;
++		}
++
++		void StartNaming(int which)
++		{
++			Naming = which;
++			OldName = List[which].Name;
++			Waited = 0;
++			HostApp::ShowKeyboard(true);
++		}
++
++		void StopNaming()
++		{
++			while (!List[Naming].Name.empty() && List[Naming].Name.back() == ' ')
++				List[Naming].Name.pop_back();
++			if (List[Naming].Name.empty())
++				List[Naming].Name = OldName;
++			Naming = -1;
++			HostApp::ShowKeyboard(false);
++			Save(List);
++		}
++
++		std::vector<Set> List;
++		Set Now;
++		int Index = 0, First = 0, Naming = -1, Waited = 0;
++		std::string OldName;
++		Press Remove, Rename;
++	};
++}
++
++std::unique_ptr<MenuPage> MenuPage::ModSets()
++{
++	return std::make_unique<ModSetsPage>();
++}
 diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/Mods.cpp b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/Mods.cpp
 new file mode 100644
-index 0000000..ba29a6a
+index 0000000..ae46fb7
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/Mods.cpp
-@@ -0,0 +1,349 @@
+@@ -0,0 +1,355 @@
 +
 +#include "Precomp.h"
 +#include "Mods.h"
@@ -19765,7 +21492,10 @@ index 0000000..ba29a6a
 +		if (!(in >> weight >> cls) || weight <= 0)
 +			continue;
 +		if (Mod* mod = find(cls))
++		{
 +			mod->Creatures.push_back(Spaced(cls.substr(cls.find('.') + 1)));
++			mod->Classes.push_back(cls);
++		}
 +	}
 +	for (const std::string& line : goods)
 +	{
@@ -19775,7 +21505,10 @@ index 0000000..ba29a6a
 +		if (line.front() == '[' || !(in >> price >> cls) || !std::getline(in >> std::ws, name))
 +			continue;
 +		if (Mod* mod = find(cls))
++		{
 +			mod->Goods.push_back(name.substr(0, name.find(" - ")));
++			mod->Classes.push_back(cls);
++		}
 +	}
 +	std::stable_sort(List.begin(), List.end(), [](const Mod& a, const Mod& b) { return Lower(a.Name) < Lower(b.Name); });
 +	ByPackage.clear();
@@ -19895,10 +21628,10 @@ index 0000000..ba29a6a
 +}
 diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/Mods.h b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/Mods.h
 new file mode 100644
-index 0000000..cd1ab38
+index 0000000..2980728
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/Mods.h
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,38 @@
 +#pragma once
 +
 +#include <string>
@@ -19914,6 +21647,7 @@ index 0000000..cd1ab38
 +	{
 +		std::string Key, Name, About;
 +		std::vector<std::string> Packages, Creatures, Goods;
++		std::vector<std::string> Classes;	// all of them, by their full names
 +		bool On = true;
 +	};
 +	struct Mutator
@@ -20596,6 +22330,203 @@ index 0000000..af7ab29
 +	static bool Change(UPlayerPawn* old, UClass* cls);
 +	static void Save();
 +};
+diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ToolPages.cpp b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ToolPages.cpp
+new file mode 100644
+index 0000000..1d307c2
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ToolPages.cpp
+@@ -0,0 +1,191 @@
++#include "Precomp.h"
++#include "MenuPage.h"
++#include "HostApp.h"
++#include "Engine.h"
++#include "Utils/Logger.h"
++#include <algorithm>
++
++namespace
++{
++	// A small window with some lines and buttons under each other
++	class DialogPage : public MenuPage
++	{
++	public:
++		Next Step(const ConsoleGamepadState& pad, float) override
++		{
++			const int count = (int)Buttons.size();
++			if (count > 0)
++			{
++				if (pad.Up || pad.Left) Index = (Index + count - 1) % count;
++				if (pad.Down || pad.Right) Index = (Index + 1) % count;
++			}
++			if (pad.Back)
++				return Leave;
++			return pad.Confirm && Index < count ? Press(Index) : Next::Stay;
++		}
++
++		void Draw(MenuPainter& paint, RenderSubsystem&) override
++		{
++			Refresh();
++			std::vector<std::string> lines;
++			for (const std::string& text : Lines)
++			{
++				for (const std::string& line : paint.Wrap(text, 18.0f, Width - 56.0f))
++					lines.push_back(line);
++				lines.push_back("");
++			}
++			const float h = MenuPainter::TitleHeight + 30.0f + lines.size() * 22.0f + Buttons.size() * 42.0f + 12.0f;
++			const float left = paint.Width() * 0.5f - Width * 0.5f, top = std::max(50.0f, 340.0f - h * 0.5f);
++			paint.Frame(left, top, Width, h, Title);
++			float y = top + MenuPainter::TitleHeight + 18.0f;
++			for (const std::string& line : lines)
++			{
++				paint.Text(line, left + 28.0f, y, 18.0f, MenuInk, false);
++				y += 22.0f;
++			}
++			for (int i = 0; i < (int)Buttons.size(); i++, y += 42.0f)
++				paint.Button(Buttons[i], left + 40.0f, y, Width - 80.0f, 34.0f, i == Index);
++			Hints = { { "A", "Select", !Buttons.empty() }, { "B", "Back" } };
++		}
++
++	protected:
++		virtual void Refresh() {}
++		virtual Next Press(int) { return Leave; }
++
++		std::string Title;
++		std::vector<std::string> Lines, Buttons;
++		float Width = 620.0f;
++		int Index = 0;
++		Next Leave = Next::Back;
++	};
++
++	class SendLogPage : public DialogPage
++	{
++	public:
++		SendLogPage()
++		{
++			Title = "Send Log";
++			HostApp::SendLog();
++		}
++
++	protected:
++		void Refresh() override
++		{
++			std::string text;
++			const HostApp::LogCopy state = HostApp::SendLogState(text);
++			Lines = { state == HostApp::LogCopy::Busy ? "Copying the log..." : text };
++			Buttons = state == HostApp::LogCopy::Busy ? std::vector<std::string>() : state == HostApp::LogCopy::Failed ? std::vector<std::string>{ "Try again", "Back" } : std::vector<std::string>{ "OK" };
++			Index = std::min(Index, std::max(0, (int)Buttons.size() - 1));
++		}
++
++		Next Press(int button) override
++		{
++			if (Buttons.size() == 2 && button == 0)
++			{
++				HostApp::SendLog();
++				return Next::Stay;
++			}
++			return Leave;
++		}
++	};
++
++	class AfterCrashPage : public DialogPage
++	{
++	public:
++		AfterCrashPage()
++		{
++			Title = "Welcome back";
++			Leave = Next::Close;
++			Slot = engine->NewestSave(Save);
++			Tell();
++		}
++
++	protected:
++		void Tell()
++		{
++			const std::string crash = HostApp::LastCrash();
++			Lines = { "Unreal stopped unexpectedly last time." };
++			if (!crash.empty())
++				Lines.push_back("The log says: " + crash);
++			Buttons.clear();
++			if (Slot >= 0)
++			{
++				Lines.push_back("Your newest save: " + Save);
++				Buttons.push_back("Go on from there");
++			}
++			Buttons.push_back("Send the log");
++			Buttons.push_back("Not now");
++		}
++
++		void Refresh() override
++		{
++			if (!Sending)
++				return;
++			std::string text;
++			const HostApp::LogCopy state = HostApp::SendLogState(text);
++			Tell();
++			Lines.push_back(state == HostApp::LogCopy::Busy ? "Copying the log..." : text);
++		}
++
++		Next Press(int button) override
++		{
++			if (Slot >= 0 && button == 0)
++			{
++				engine->LoadConsoleSaveSlot(Slot);
++				return Next::Stay;
++			}
++			if (button == (int)Buttons.size() - 1)
++				return Leave;
++			Sending = true;
++			HostApp::SendLog();
++			return Next::Stay;
++		}
++
++		std::string Save;
++		int Slot = -1;
++		bool Sending = false;
++	};
++
++	class GraphicsReportPage : public DialogPage
++	{
++	public:
++		GraphicsReportPage()
++		{
++			Title = "Graphics Check";
++			Width = 760.0f;
++			const std::string report = HostApp::GraphicsReport();
++			std::string line;
++			for (char c : report + "\n")
++			{
++				if (c != '\n')
++				{
++					line += c;
++					continue;
++				}
++				if (!line.empty())
++				{
++					Lines.push_back(line);
++					LogMessage("Graphics check: " + line);
++				}
++				line.clear();
++			}
++			Buttons = { "OK" };
++			Help = "This is in the log as well.";
++		}
++	};
++}
++
++std::unique_ptr<MenuPage> MenuPage::SendLog()
++{
++	return std::make_unique<SendLogPage>();
++}
++
++std::unique_ptr<MenuPage> MenuPage::AfterCrash()
++{
++	return std::make_unique<AfterCrashPage>();
++}
++
++std::unique_ptr<MenuPage> MenuPage::GraphicsReport()
++{
++	return std::make_unique<GraphicsReportPage>();
++}
 diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/CleanHud.cpp b/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/CleanHud.cpp
 new file mode 100644
 index 0000000..f08b2cc
@@ -21547,10 +23478,10 @@ index 5c9c7b5..fbc7cdb 100644
  };
 diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/MenuPainter.cpp b/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/MenuPainter.cpp
 new file mode 100644
-index 0000000..8f75115
+index 0000000..8d77171
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/MenuPainter.cpp
-@@ -0,0 +1,488 @@
+@@ -0,0 +1,534 @@
 +#include "Precomp.h"
 +#include "MenuPainter.h"
 +#include "MenuFont.h"
@@ -21632,7 +23563,7 @@ index 0000000..8f75115
 +namespace
 +{
 +	// Art from the player's own copy of the game, or null when that copy has none by that name.
-+	UTexture* MenuArt(const char* package, const char* name)
++	UTexture* FindArt(const std::string& package, const std::string& name)
 +	{
 +		static std::map<std::string, UTexture*> found;
 +		auto it = found.find(name);
@@ -21651,9 +23582,33 @@ index 0000000..8f75115
 +			}
 +		}
 +		if (!texture)
-+			LogMessage(std::string("Menu: no texture ") + package + "." + name);
++			LogMessage("Menu: no texture " + package + "." + name);
 +		found[name] = texture;
 +		return texture;
++	}
++
++	// The looks the game's own menus come in. They share their layout, only the pictures differ.
++	const char* const LookPrefix[] = { "Gold", "UG", "Blue", "Metal" };
++
++	UTexture* MenuArt(const char* package, const char* name)
++	{
++		if (MenuPainter::Look > 0)
++		{
++			const std::string prefix = LookPrefix[MenuPainter::Look], plain = name;
++			std::string other;
++			if (plain.compare(0, 4, "Gold") == 0)
++				other = prefix + plain.substr(4);
++			else if (plain.compare(0, 5, "BMenu") == 0)
++				other = prefix + plain.substr(1);
++			else if (plain.compare(0, 3, "Bar") == 0 || plain == "MenuLine" || plain == "Misc")
++				other = prefix + plain;
++			if (!other.empty())
++			{
++				if (UTexture* texture = FindArt("UMenu", other))
++					return texture;
++			}
++		}
++		return FindArt(package, name);
 +	}
 +
 +	// How large one pixel of the original menu windows is here
@@ -21661,6 +23616,19 @@ index 0000000..8f75115
 +
 +	const vec4 GoldArea(0.64f, 0.53f, 0.31f, 1.0f), GoldLight(0.90f, 0.80f, 0.54f, 1.0f), GoldShade(0.25f, 0.18f, 0.07f, 1.0f);
 +	const vec4 Ink(0.0f, 0.0f, 0.0f, 1.0f), Paper(1.0f, 1.0f, 1.0f, 1.0f);
++}
++
++int MenuPainter::Look = 0;
++
++bool MenuPainter::HasLook(int look)
++{
++	return look == 0 || (look > 0 && look < Looks && FindArt("UMenu", std::string(LookPrefix[look]) + "ActiveFrame"));
++}
++
++const char* MenuPainter::LookName(int look)
++{
++	static const char* const names[Looks] = { "Gold", "Unreal", "Ice", "Metal" };
++	return names[std::clamp(look, 0, Looks - 1)];
 +}
 +
 +void MenuPainter::Part(UTexture* texture, float sx, float sy, float sw, float sh, float x, float y, float w, float h)
@@ -21682,6 +23650,15 @@ index 0000000..8f75115
 +void MenuPainter::Raised(float x, float y, float w, float h, float edge)
 +{
 +	Box(x, y, w, h, GoldArea);
++	if (Look > 1)	// the red one of the Unreal look is too dark to read black letters on
++	{
++		if (UTexture* area = FindArt("UMenu", std::string(LookPrefix[Look]) + "ClientArea"))
++		{
++			// These are shaded from one side to the other. The light part is the one to write on.
++			const float us = (float)area->USize(), vs = (float)area->VSize();
++			Picture(area, x, y, w, h, us * 0.62f, 0.5f, us * 0.36f, std::max(vs - 1.0f, 0.001f), vec4(1.0f), 0);
++		}
++	}
 +	Box(x, y, w, edge, GoldLight);
 +	Box(x, y, edge, h, GoldLight);
 +	Box(x, y + h - edge, w, edge, GoldShade);
@@ -22041,10 +24018,10 @@ index 0000000..8f75115
 +}
 diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/MenuPainter.h b/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/MenuPainter.h
 new file mode 100644
-index 0000000..c875524
+index 0000000..c1f971e
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/MenuPainter.h
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,66 @@
 +#pragma once
 +
 +#include "RenderDevice/RenderDevice.h"
@@ -22059,6 +24036,12 @@ index 0000000..c875524
 +{
 +public:
 +	explicit MenuPainter(RenderSubsystem& render);
++
++	// Which of the game's menu looks is used
++	static constexpr int Looks = 4;
++	static int Look;
++	static bool HasLook(int look);
++	static const char* LookName(int look);
 +
 +	float Width() const { return ScreenWidth; }
 +	float Height() const { return 720.0f; }
@@ -22105,6 +24088,130 @@ index 0000000..c875524
 +	float ScreenWidth;
 +	float Unit;		// canvas units per menu unit
 +};
+diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/MenuParts.cpp b/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/MenuParts.cpp
+new file mode 100644
+index 0000000..9ee0a05
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/MenuParts.cpp
+@@ -0,0 +1,87 @@
++#include "Precomp.h"
++#include "MenuParts.h"
++#include <algorithm>
++
++// The chosen line of a dark list. The 1998 menus lit it up in blue.
++void MenuRowBox(MenuPainter& paint, float x, float y, float w, float h)
++{
++	paint.Box(x, y, w, h, vec4(0.07f, 0.20f, 0.62f, 0.92f));
++	paint.Box(x, y, w, 1.9f, vec4(0.35f, 0.56f, 0.98f, 1.0f));
++	paint.Box(x, y + h - 1.9f, w, 1.9f, vec4(0.02f, 0.06f, 0.24f, 1.0f));
++}
++
++// A button of the pad with what it does. Returns where the next one goes.
++float ButtonHint(MenuPainter& paint, const std::string& button, const std::string& action, float x, float y, bool active)
++{
++	const float size = 16.0f;
++	paint.Bold(true);
++	const float w = std::max(paint.TextWidth(button, size) + 14.0f, 26.0f);
++	paint.Box(x, y, w, 23.0f, active ? vec4(0.13f, 0.09f, 0.03f, 1.0f) : vec4(0.35f, 0.29f, 0.17f, 1.0f));
++	paint.TextCenter(button, x + w * 0.5f, y + 1.5f, size, active ? MenuAccent : vec4(0.6f, 0.52f, 0.36f, 1.0f), false);
++	paint.Bold(false);
++	paint.Text(action, x + w + 7.0f, y + 1.5f, size, active ? MenuInk : vec4(0.36f, 0.30f, 0.18f, 1.0f), false);
++	return x + w + 7.0f + paint.TextWidth(action, size) + 22.0f;
++}
++
++// Along the bottom of the screen: what the chosen thing does, and the buttons
++void MenuStatus(MenuPainter& paint, const std::string& help, const std::vector<Hint>& hints)
++{
++	paint.StatusBar(StatusHeight);
++	const float y = 720.0f - StatusHeight + 7.0f;
++	float total = 0.0f;
++	for (const Hint& hint : hints)
++	{
++		paint.Bold(true);
++		total += std::max(paint.TextWidth(hint.button, 16.0f) + 14.0f, 26.0f);
++		paint.Bold(false);
++		total += 7.0f + paint.TextWidth(hint.action, 16.0f) + 22.0f;
++	}
++	float x = paint.Width() - total - 6.0f;
++	paint.Text(paint.Fit(help, 17.0f, x - 40.0f), 20.0f, y + 1.0f, 17.0f, MenuInk, false);
++	for (const Hint& hint : hints)
++		x = ButtonHint(paint, hint.button, hint.action, x, y, hint.active);
++}
++
++// Tabs along the top of a page. The row slides so that the open one is always in view.
++void MenuTabs(MenuPainter& paint, const std::vector<std::string>& names, int open, float left, float right, float y, float h)
++{
++	std::vector<float> widths;
++	float before = 0.0f, total = 0.0f;
++	for (size_t i = 0; i < names.size(); i++)
++	{
++		paint.Bold(true);
++		widths.push_back(paint.TextWidth(names[i], 17.0f) + 26.0f);
++		paint.Bold(false);
++		if ((int)i < open)
++			before += widths.back();
++		total += widths.back();
++	}
++	if (widths.empty())
++		return;
++	const float from = left + 40.0f, to = right - 40.0f, room = to - from;
++	const float slide = total <= room ? 0.0f : std::clamp(before + widths[open] * 0.5f - room * 0.5f, 0.0f, total - room);
++	float x = from - slide;
++	for (size_t i = 0; i < names.size(); i++)
++	{
++		if (x >= from - 1.0f && x + widths[i] <= to + 1.0f)
++			paint.Tab(names[i], x, y, widths[i], h, (int)i == open);
++		x += widths[i];
++	}
++	ButtonHint(paint, "LB", "", left, y + 4.0f);
++	ButtonHint(paint, "RB", "", right - 36.0f, y + 4.0f);
++}
++
++int MenuScroll(int first, int chosen, int count, int rows)
++{
++	if (chosen < first) first = chosen;
++	if (chosen >= first + rows) first = chosen - rows + 1;
++	return std::max(0, std::min(first, count - rows));
++}
++
++void MenuScrollBar(MenuPainter& paint, float x, float y, float h, int first, int count, int rows)
++{
++	if (count <= rows)
++		return;
++	const float size = std::max(h * rows / count, 24.0f);
++	paint.Box(x, y + (h - size) * first / std::max(count - rows, 1), 4.0f, size, MenuDim);
++}
+diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/MenuParts.h b/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/MenuParts.h
+new file mode 100644
+index 0000000..5b8bc7b
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/MenuParts.h
+@@ -0,0 +1,25 @@
++#pragma once
++
++#include "MenuPainter.h"
++
++// What the pages of the menu have in common: colours, the chosen line of a list, the buttons along
++// the bottom and the tabs along the top.
++inline const vec4 MenuAccent(1.0f, 0.80f, 0.36f, 1.0f);
++inline const vec4 MenuGold(1.0f, 0.84f, 0.32f, 1.0f);
++inline const vec4 MenuWhite(1.0f, 1.0f, 1.0f, 1.0f);
++inline const vec4 MenuGrey(0.86f, 0.85f, 0.80f, 1.0f);
++inline const vec4 MenuDim(0.60f, 0.58f, 0.53f, 1.0f);
++inline const vec4 MenuInk(0.0f, 0.0f, 0.0f, 1.0f);
++inline const vec4 MenuRed(1.0f, 0.45f, 0.35f, 1.0f);
++inline const float MenuBarHeight = 31.0f, StatusHeight = 34.0f;
++
++struct Hint { std::string button, action; bool active = true; };
++
++void MenuRowBox(MenuPainter& paint, float x, float y, float w, float h);
++float ButtonHint(MenuPainter& paint, const std::string& button, const std::string& action, float x, float y, bool active = true);
++void MenuStatus(MenuPainter& paint, const std::string& help, const std::vector<Hint>& hints);
++void MenuTabs(MenuPainter& paint, const std::vector<std::string>& names, int open, float left, float right, float y, float h);
++
++// Which rows of a list are in view. Keeps the chosen one among them and returns the first.
++int MenuScroll(int first, int chosen, int count, int rows);
++void MenuScrollBar(MenuPainter& paint, float x, float y, float h, int first, int count, int rows);
 diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/ShopList.h b/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/ShopList.h
 new file mode 100644
 index 0000000..186a76d
@@ -26047,7 +28154,7 @@ index 0000000..d9c8da8
 +if __name__ == '__main__':
 +    sys.exit(main())
 diff --git a/uwp/AppxManifest.xml b/uwp/AppxManifest.xml
-index b128687..f18b4c4 100644
+index b128687..0851bb8 100644
 --- a/uwp/AppxManifest.xml
 +++ b/uwp/AppxManifest.xml
 @@ -8,7 +8,7 @@
@@ -26055,7 +28162,7 @@ index b128687..f18b4c4 100644
        Name="Rockso85.SurrealX"
        Publisher="CN=SurrealUWPDev"
 -      Version="1.0.0.0"
-+      Version="1.0.26.0"
++      Version="1.0.27.0"
        ProcessorArchitecture="x64" />
  
    <Properties>
@@ -276657,10 +278764,10 @@ literal 0
 HcmV?d00001
 
 diff --git a/uwp/src/App.cpp b/uwp/src/App.cpp
-index 2ad4f5b..199ad5a 100644
+index 2ad4f5b..91a3f47 100644
 --- a/uwp/src/App.cpp
 +++ b/uwp/src/App.cpp
-@@ -33,7 +33,35 @@ using winrt::Windows::UI::Core::CoreProcessEventsOption;
+@@ -33,7 +33,37 @@ using winrt::Windows::UI::Core::CoreProcessEventsOption;
  using winrt::Windows::Graphics::Display::DisplayInformation;
  
  extern "C" int SurrealConsoleMain();
@@ -276668,6 +278775,8 @@ index 2ad4f5b..199ad5a 100644
 +std::string FtpSyncGame(const std::wstring& localState);
  extern "C" void SurrealSetStageLogPath(const wchar_t* path);
 +bool SurrealLauncherAsked();
++void SurrealSessionStart();
++void SurrealSessionEnd();
 +
 +// Opens the app again for the launcher. Where the system does not allow it, it only closes, and
 +// the launcher comes at the next start.
@@ -276696,7 +278805,7 @@ index 2ad4f5b..199ad5a 100644
  
  namespace SurrealUWP
  {
-@@ -289,8 +317,14 @@ namespace SurrealUWP
+@@ -289,8 +319,17 @@ namespace SurrealUWP
              auto folder = winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path();
              if (!folder.empty())
                  SurrealSetStageLogPath((std::wstring(folder.c_str()) + L"\\surreal-uwp.log").c_str());
@@ -276704,7 +278813,10 @@ index 2ad4f5b..199ad5a 100644
 +            if (!ftpDir.empty())
 +                SetEnvironmentVariableA("SURREAL_GAMEDIR", ftpDir.c_str());
 +            SurrealKeepStackForTheLog();
++            try { SurrealSessionStart(); }
++            catch (...) { Log(L"[SurrealUWP] no mark for this session"); }
              int result = SurrealConsoleMain();
++            SurrealSessionEnd();
              Log(L"[SurrealUWP] engine exited with " + std::to_wstring(result));
 +            if (SurrealLauncherAsked())
 +                StartAgain();
@@ -276762,15 +278874,16 @@ index 474d721..3f35355 100644
  
 diff --git a/uwp/src/ftp_sync.cpp b/uwp/src/ftp_sync.cpp
 new file mode 100644
-index 0000000..7d30ff1
+index 0000000..de30f74
 --- /dev/null
 +++ b/uwp/src/ftp_sync.cpp
-@@ -0,0 +1,691 @@
+@@ -0,0 +1,944 @@
 +// Startup game-folder picker: USB (read in place) or FTP (copied into LocalState).
 +// The FTP address and login are typed in the app and kept in LocalState\server.txt.
 +#include <winsock2.h>
 +#include <unknwn.h>
 +#include <d3d11.h>
++#include <d3d12.h>
 +#include <dxgi1_2.h>
 +#include <d2d1_1.h>
 +#include <dwrite.h>
@@ -276801,6 +278914,9 @@ index 0000000..7d30ff1
 +#include <string>
 +#include <thread>
 +#include "launcher_ui.h"
++#include "../../src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/HostApp.h"
++#include <deque>
++#include <winrt/Windows.ApplicationModel.Core.h>
 +namespace fs = std::filesystem;
 +
 +namespace {
@@ -276870,6 +278986,24 @@ index 0000000..7d30ff1
 +        // Close our end first: the server holds back its reply until we do.
 +        closesocket(data.s);
 +        data.s = INVALID_SOCKET;
++        reply('2');
++    }
++    void store(const std::string& remote, const std::string& bytes) {
++        std::string r = cmd("PASV", '2');
++        int h1, h2, h3, h4, p1, p2;
++        size_t at = r.find('(');
++        if (at == std::string::npos || sscanf_s(r.c_str() + at, "(%d,%d,%d,%d,%d,%d)", &h1, &h2, &h3, &h4, &p1, &p2) != 6)
++            throw std::runtime_error("bad PASV reply");
++        {
++            Sock data; data.open(host, std::to_string(p1 * 256 + p2));
++            cmd("STOR " + remote, '1');
++            for (size_t done = 0; done < bytes.size();) {
++                const int sent = send(data.s, bytes.data() + done, (int)std::min<size_t>(bytes.size() - done, 65536), 0);
++                if (sent <= 0) throw std::runtime_error("the connection broke off");
++                done += sent;
++            }
++            shutdown(data.s, SD_SEND);
++        }
 +        reply('2');
 +    }
 +    void collect(const std::string& remote, const fs::path& local, Jobs& jobs) {
@@ -277351,13 +279485,244 @@ index 0000000..7d30ff1
 +
 +}
 +
-+// Called from the pause menu: returns one typed console command, or "".
-+std::string SurrealTypeCommand() {
-+    try {
-+        auto u = fs::path(typeText(L"Console", L"Command")).u8string();
-+        return std::string(u.begin(), u.end());
++namespace {
++fs::path localFile(const wchar_t* name) {
++    return fs::path(std::wstring(winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str())) / name;
++}
++
++// The end of a file, from the start of a line
++std::string tail(const fs::path& path, size_t most) {
++    std::ifstream in(path, std::ios::binary | std::ios::ate);
++    if (!in) return "";
++    const auto size = (uint64_t)in.tellg();
++    const uint64_t from = size > most ? size - most : 0;
++    in.seekg((std::streamoff)from);
++    std::string text((size_t)(size - from), '\0');
++    in.read(text.data(), (std::streamsize)text.size());
++    text.resize((size_t)in.gcount());
++    if (from) text.erase(0, text.find('\n') + 1);
++    return text;
++}
++
++// The keyboard on the screen. The letters wait here until the engine takes them.
++std::deque<uint32_t> g_typed;
++bool g_paneUp = false;
++winrt::Windows::UI::Core::CoreWindow::CharacterReceived_revoker g_letters;
++winrt::Windows::UI::ViewManagement::InputPane::Showing_revoker g_showing;
++winrt::Windows::UI::ViewManagement::InputPane::Hiding_revoker g_hiding;
++
++bool g_endedBadly = false;
++std::string g_lastCrash;
++
++std::mutex g_logLock;
++HostApp::LogCopy g_logState = HostApp::LogCopy::Idle;
++std::string g_logText;
++
++void logResult(HostApp::LogCopy state, const std::string& text) {
++    std::lock_guard<std::mutex> lock(g_logLock);
++    g_logState = state;
++    g_logText = text;
++}
++
++void copyLog(fs::path root) {
++    const std::string log = tail(root / L"surreal-uwp.log", 4u << 20);
++    SYSTEMTIME t; GetLocalTime(&t);
++    char name[64];
++    snprintf(name, sizeof(name), "unreal-%04d-%02d-%02d-%02d%02d%02d.log", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
++    std::string kind, folder, why;
++    { std::ifstream in(root / L"source.txt"); std::getline(in, kind); std::getline(in, folder); }
++    if (kind == "ftp") {
++        try {
++            std::string v[4];
++            std::ifstream cfg(root / L"server.txt");
++            for (auto& s : v) { std::getline(cfg, s); if (!s.empty() && s.back() == '\r') s.pop_back(); }
++            Ftp ftp;
++            login(ftp, v);
++            const std::string dir = (folder == "/" ? std::string() : folder) + "/SurrealLogs";
++            try { ftp.cmd("MKD " + dir, '2'); } catch (const std::exception&) {}    // there already, most of the time
++            ftp.store(dir + "/" + name, log);
++            logResult(HostApp::LogCopy::Done, std::string("Done. On your FTP server it is SurrealLogs/") + name + ", inside the Unreal folder.");
++            return;
++        }
++        catch (const std::exception& e) { why = e.what(); }
 +    }
-+    catch (...) { return ""; }
++    // A USB drive takes it as well.
++    try {
++        std::error_code ec;
++        const fs::path dir = L"E:\\SurrealLogs";
++        fs::create_directories(dir, ec);
++        std::ofstream out(dir / name, std::ios::binary);
++        out.write(log.data(), (std::streamsize)log.size());
++        out.close();
++        if (out) {
++            logResult(HostApp::LogCopy::Done, std::string("Done. On the USB drive it is SurrealLogs\\") + name + ".");
++            return;
++        }
++    }
++    catch (const std::exception&) {}
++    logResult(HostApp::LogCopy::Failed, why.empty() ? "There is no USB drive to copy it to."
++        : "The FTP server did not take it (" + why + "). It has to allow writing in the Unreal folder. A USB drive works as well.");
++}
++}
++
++namespace HostApp {
++void ShowKeyboard(bool show) {
++    namespace vm = winrt::Windows::UI::ViewManagement;
++    namespace wc = winrt::Windows::UI::Core;
++    try {
++        auto pane = vm::InputPane::GetForCurrentView();
++        if (!show) {
++            if (g_letters) pane.TryHide();
++            g_letters.revoke(); g_showing.revoke(); g_hiding.revoke();
++            g_paneUp = false;
++            g_typed.clear();
++            return;
++        }
++        if (!g_letters) {
++            auto window = wc::CoreWindow::GetForCurrentThread();
++            g_letters = window.CharacterReceived(winrt::auto_revoke, [](auto&& sender, auto&& e) {
++                const uint32_t c = e.KeyCode();
++                // The A button of the pad arrives as Enter too, but it is for the menu.
++                const auto a = sender.GetAsyncKeyState(winrt::Windows::System::VirtualKey::GamepadA);
++                if (c == 13 && !g_paneUp && (a & winrt::Windows::UI::Core::CoreVirtualKeyStates::Down) == winrt::Windows::UI::Core::CoreVirtualKeyStates::Down) return;
++                if (g_typed.size() < 500) g_typed.push_back(c);
++            });
++            g_showing = pane.Showing(winrt::auto_revoke, [](auto&&, auto&&) { g_paneUp = true; });
++            g_hiding = pane.Hiding(winrt::auto_revoke, [](auto&&, auto&&) { g_paneUp = false; });
++        }
++        pane.TryShow();
++    }
++    catch (...) { g_paneUp = false; }
++}
++
++bool KeyboardUp() { return g_paneUp; }
++
++uint32_t NextCharacter() {
++    if (g_typed.empty()) return 0;
++    const uint32_t c = g_typed.front();
++    g_typed.pop_front();
++    return c;
++}
++
++void SendLog() {
++    {
++        std::lock_guard<std::mutex> lock(g_logLock);
++        if (g_logState == LogCopy::Busy) return;
++        g_logState = LogCopy::Busy;
++        g_logText.clear();
++    }
++    try {
++        std::thread([root = localFile(L"")] {
++            try { copyLog(root); }
++            catch (const std::exception& e) { logResult(LogCopy::Failed, e.what()); }
++            catch (...) { logResult(LogCopy::Failed, "That did not work."); }
++        }).detach();
++    }
++    catch (...) { logResult(LogCopy::Failed, "That did not work."); }
++}
++
++LogCopy SendLogState(std::string& text) {
++    std::lock_guard<std::mutex> lock(g_logLock);
++    text = g_logText;
++    return g_logState;
++}
++
++bool EndedBadly() { return g_endedBadly; }
++std::string LastCrash() { return g_lastCrash; }
++
++// Only when somebody asks, as making a second graphics device takes a moment.
++std::string GraphicsReport() {
++    std::string report;
++    const auto line = [&](const std::string& text) { report += text + "\n"; };
++    try {
++        winrt::com_ptr<IDXGIFactory1> factory;
++        winrt::check_hresult(CreateDXGIFactory1(__uuidof(IDXGIFactory1), factory.put_void()));
++        winrt::com_ptr<IDXGIAdapter1> adapter;
++        if (SUCCEEDED(factory->EnumAdapters1(0, adapter.put()))) {
++            DXGI_ADAPTER_DESC1 desc{};
++            adapter->GetDesc1(&desc);
++            char text[300];
++            snprintf(text, sizeof(text), "Graphics: %ls, %llu MB", desc.Description, (unsigned long long)(desc.DedicatedVideoMemory >> 20));
++            line(text);
++        }
++        HMODULE library = LoadLibraryExW(L"d3d12.dll", nullptr, 0);
++        auto create = library ? (PFN_D3D12_CREATE_DEVICE)GetProcAddress(library, "D3D12CreateDevice") : nullptr;
++        winrt::com_ptr<ID3D12Device> device;
++        HRESULT hr = create ? create(adapter.get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), device.put_void()) : E_NOINTERFACE;
++        if (FAILED(hr)) {
++            char text[120];
++            snprintf(text, sizeof(text), "DirectX 12 does not open for this app (0x%08lX), so there is no hardware ray tracing.", (unsigned long)hr);
++            line(text);
++            return report;
++        }
++        const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_12_2, D3D_FEATURE_LEVEL_12_1, D3D_FEATURE_LEVEL_12_0, D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
++        D3D12_FEATURE_DATA_FEATURE_LEVELS level{ (UINT)std::size(levels), levels, D3D_FEATURE_LEVEL_11_0 };
++        device->CheckFeatureSupport(D3D12_FEATURE_FEATURE_LEVELS, &level, sizeof(level));
++        std::string shaders = "unknown";
++        for (int model = 0x68; model >= 0x60; model--) {
++            D3D12_FEATURE_DATA_SHADER_MODEL shader{ (D3D_SHADER_MODEL)model };
++            if (SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &shader, sizeof(shader)))) {
++                shaders = std::to_string(shader.HighestShaderModel >> 4) + "." + std::to_string(shader.HighestShaderModel & 15);
++                break;
++            }
++        }
++        const int f = (int)level.MaxSupportedFeatureLevel;
++        line("DirectX 12: feature level " + std::to_string(f >> 12) + "." + std::to_string((f >> 8) & 15) + ", shader model " + shaders);
++        D3D12_FEATURE_DATA_D3D12_OPTIONS5 rays{};
++        const bool asked = SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &rays, sizeof(rays)));
++        if (asked && rays.RaytracingTier != D3D12_RAYTRACING_TIER_NOT_SUPPORTED)
++            line("Hardware ray tracing: open to this app, tier " + std::to_string((int)rays.RaytracingTier / 10) + "." + std::to_string((int)rays.RaytracingTier % 10));
++        else
++            line("Hardware ray tracing: closed to this app. The game can still trace rays with ordinary shaders.");
++    }
++    catch (winrt::hresult_error const& e) {
++        char text[80];
++        snprintf(text, sizeof(text), "The check stopped with error 0x%08X.", (unsigned)(uint32_t)e.code());
++        line(text);
++    }
++    catch (const std::exception& e) { line(e.what()); }
++    return report;
++}
++}
++
++// Leaves a mark for as long as the game runs. The system takes the app out of memory after telling
++// it, and that is not a crash, so the mark goes away then too.
++void SurrealSessionStart() {
++    const fs::path mark = localFile(L"running.txt"), log = localFile(L"surreal-uwp.log");
++    std::error_code ec;
++    g_endedBadly = fs::exists(mark, ec);
++    if (g_endedBadly) {
++        // What stands between the start before this one and this one
++        const std::string text = tail(log, 1u << 20), start = "wWinMain entered";
++        const size_t now = text.rfind(start);
++        const size_t before = now == std::string::npos || now == 0 ? std::string::npos : text.rfind(start, now - 1);
++        const std::string last = text.substr(before == std::string::npos ? 0 : before, now == std::string::npos ? std::string::npos : now - (before == std::string::npos ? 0 : before));
++        const size_t crash = last.rfind("CRASH");
++        if (crash != std::string::npos) {
++            g_lastCrash = "it was a crash";
++            const std::string script = "while running the script ";
++            const size_t at = last.find(script, crash);
++            if (at != std::string::npos) {
++                const size_t deep = last.find("deep: ", at);
++                const size_t from = deep != std::string::npos && deep < at + 80 ? deep + 6 : at + script.size();
++                g_lastCrash = "it happened in " + last.substr(from, std::min(last.find_first_of("<\r\n", from), from + 100) - from);
++            }
++        }
++    }
++    // It would grow for ever.
++    if (fs::file_size(log, ec) > (12u << 20) && !ec) {
++        const std::string keep = tail(log, 4u << 20);
++        std::ofstream(log, std::ios::binary | std::ios::trunc) << keep;
++    }
++    const auto set = [mark] { std::ofstream(mark, std::ios::trunc) << "1\n"; };
++    set();
++    using winrt::Windows::ApplicationModel::Core::CoreApplication;
++    CoreApplication::Suspending([mark](auto&&, auto&&) { std::error_code gone; fs::remove(mark, gone); });
++    CoreApplication::Resuming([set](auto&&, auto&&) { try { set(); } catch (...) {} });
++}
++void SurrealSessionEnd() {
++    std::error_code ec;
++    try { fs::remove(localFile(L"running.txt"), ec); } catch (...) {}
 +}
 +
 +// The game asks for something only the launcher can do, and closes. It is done at the next start.
