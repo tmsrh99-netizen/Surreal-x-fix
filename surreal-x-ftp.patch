@@ -101,10 +101,10 @@ index 372b761..847fcef 100644
  
  Level geometry is lit the way the original engine lights it. At load, the zone's ambient plus every
 diff --git a/src/SurrealEngine/CMakeLists.txt b/src/SurrealEngine/CMakeLists.txt
-index 2108c3d..19c587f 100644
+index 2108c3d..5c1fe2c 100644
 --- a/src/SurrealEngine/CMakeLists.txt
 +++ b/src/SurrealEngine/CMakeLists.txt
-@@ -40,6 +40,48 @@ set(SURREALCOMMON_SOURCES
+@@ -40,6 +40,49 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/DebuggerApp.h
  	SurrealEngine/Engine.cpp
  	SurrealEngine/UI/ConsoleOverlay/MenuFont.cpp
@@ -124,6 +124,7 @@ index 2108c3d..19c587f 100644
 +	SurrealEngine/UI/ConsoleMenu/InventoryPage.cpp
 +	SurrealEngine/UI/ConsoleMenu/MenuPage.h
 +	SurrealEngine/UI/ConsoleMenu/ModSets.cpp
++	SurrealEngine/UI/ConsoleMenu/ServersPage.cpp
 +	SurrealEngine/UI/ConsoleMenu/Elites.cpp
 +	SurrealEngine/UI/ConsoleMenu/Elites.h
 +	SurrealEngine/UI/ConsoleMenu/PadButtons.cpp
@@ -153,7 +154,7 @@ index 2108c3d..19c587f 100644
  	SurrealEngine/Engine.h
  	SurrealEngine/GameFolder.cpp
  	SurrealEngine/GameFolder.h
-@@ -54,6 +96,10 @@ set(SURREALCOMMON_SOURCES
+@@ -54,6 +97,10 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Utils/Convert.cpp
  	SurrealEngine/Utils/Convert.h
  	SurrealEngine/Utils/Exception.cpp
@@ -164,7 +165,7 @@ index 2108c3d..19c587f 100644
  	SurrealEngine/Utils/Exception.h
  	SurrealEngine/Utils/File.cpp
  	SurrealEngine/Utils/File.h
-@@ -125,6 +171,7 @@ set(SURREALCOMMON_SOURCES
+@@ -125,6 +172,7 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Render/VisibleCorona.cpp
  	SurrealEngine/Render/VisibleCorona.h
  	SurrealEngine/Render/VisibleDecal.cpp
@@ -172,7 +173,7 @@ index 2108c3d..19c587f 100644
  	SurrealEngine/Render/VisibleDecal.h
  	SurrealEngine/Render/VisibleFrame.cpp
  	SurrealEngine/Render/VisibleFrame.h
-@@ -145,6 +192,10 @@ set(SURREALCOMMON_SOURCES
+@@ -145,6 +193,10 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Render/BspClipper.cpp
  	SurrealEngine/Render/BspClipper.h
  	SurrealEngine/VM/NativeFunc.cpp
@@ -183,7 +184,7 @@ index 2108c3d..19c587f 100644
  	SurrealEngine/VM/Frame.cpp
  	SurrealEngine/VM/ExpressionValue.h
  	SurrealEngine/VM/StructValue.h
-@@ -202,6 +253,8 @@ set(SURREALCOMMON_SOURCES
+@@ -202,6 +254,8 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Native/NScriptedTexture.cpp
  	SurrealEngine/Native/NPawn.cpp
  	SurrealEngine/Native/NGameInfo.h
@@ -192,7 +193,7 @@ index 2108c3d..19c587f 100644
  	SurrealEngine/Native/NGameInfo.cpp
  	SurrealEngine/Native/NStatLogFile.h
  	SurrealEngine/Native/NWarpZoneInfo.cpp
-@@ -795,6 +848,14 @@ set(SURREALCOMMON_SOURCES
+@@ -795,6 +849,18 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Light/LightActorTree.h
  	SurrealEngine/Light/LightEffect.cpp
  	SurrealEngine/Light/LightEffect.h
@@ -202,6 +203,10 @@ index 2108c3d..19c587f 100644
 +	SurrealEngine/Light/LightBaker.h
 +	SurrealEngine/Light/DynamicShadows.cpp
 +	SurrealEngine/Light/ShapeShadows.cpp
++	SurrealEngine/Net/ServerList.cpp
++	SurrealEngine/Net/ServerList.h
++	SurrealEngine/Net/Sockets.cpp
++	SurrealEngine/Net/Sockets.h
 +	SurrealEngine/Light/ShapeShadows.h
 +	SurrealEngine/Light/DynamicShadows.h
  	SurrealEngine/Light/LightmapBuilder.cpp
@@ -338,7 +343,7 @@ index c643f8b..dcafc97 100644
  	std::function<void(const std::string&)> writeOutput;
  };
 diff --git a/src/SurrealEngine/SurrealEngine/Engine.cpp b/src/SurrealEngine/SurrealEngine/Engine.cpp
-index 17a4a6d..d132d6c 100644
+index 17a4a6d..149834f 100644
 --- a/src/SurrealEngine/SurrealEngine/Engine.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Engine.cpp
 @@ -10,9 +10,33 @@ extern "C" void SurrealStageLog(const char* msg);
@@ -1569,7 +1574,7 @@ index 17a4a6d..d132d6c 100644
  	consoleCrosshairStyle = atoi(packages->GetIniValue("user", "SurrealConsole", "CrosshairStyle", "0").c_str());
  	if (consoleCrosshairStyle < 0 || consoleCrosshairStyle > 5)
  		consoleCrosshairStyle = 0;
-@@ -231,6 +1419,78 @@ void Engine::Run()
+@@ -231,6 +1419,79 @@ void Engine::Run()
  	if (RenderDevice* device = window->GetRenderDevice())
  	{
  		device->PostProcess = consolePostProcess;
@@ -1619,6 +1624,7 @@ index 17a4a6d..d132d6c 100644
 +		WeaponWheel::Mode = std::clamp(iniNumber("WeaponWheel", WeaponWheel::HoldBumper), 0, 2);
 +		FogVolume::Amount = std::clamp(iniNumber("VolumetricFog", FogVolume::Light), 0, 2);
 +		AimHelper::Curve = std::clamp(iniNumber("StickResponse", AimHelper::Smooth), 0, 2);
++		AimHelper::TrueShots = IniBool("SurrealConsole", "TrueShots", true);
 +		AimHelper::Help = std::clamp(iniNumber("AimHelp", AimHelper::Light), 0, 2);
 +		UPawn::SmartEnemies = IniBool("SurrealConsole", "SmartEnemies", true);
 +		// Older versions knew only yes and no.
@@ -1648,7 +1654,7 @@ index 17a4a6d..d132d6c 100644
  
  		// Withdrawn, with nothing on the settings page to reach them: live level lighting never
  		// matched the baked look, and the screen-space gather lit 0.3 percent of a frame because a
-@@ -260,12 +1520,13 @@ void Engine::Run()
+@@ -260,12 +1521,13 @@ void Engine::Run()
  
  	STAGE("stage: loading map");
  	if (LaunchInfo.url.empty())
@@ -1667,7 +1673,7 @@ index 17a4a6d..d132d6c 100644
  
  	auto objprop = GC::Alloc<UObjectProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
  	auto vecprop = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
-@@ -286,9 +1547,14 @@ void Engine::Run()
+@@ -286,9 +1548,14 @@ void Engine::Run()
  		// Check if there is a new map to load (next level, saved game etc.): load it if that's the case
  
  		// Tick everything
@@ -1684,7 +1690,7 @@ index 17a4a6d..d132d6c 100644
  		float realTimeElapsed = CalcTimeElapsed();
  		// A stall is otherwise invisible in the log: name it so a report of "mini freezes" can
  		// be matched against the frame that caused it.
-@@ -300,6 +1566,11 @@ void Engine::Run()
+@@ -300,6 +1567,11 @@ void Engine::Run()
  		float entryLevelElapsed = EntryLevel ? realTimeElapsed * clamp(EntryLevelInfo->TimeDilation() * currentZoneTimeDilation, 0.0025f, 25.0f) : 0.0f;
  		float levelElapsed = realTimeElapsed * clamp(LevelInfo->TimeDilation() * currentZoneTimeDilation, 0.0025f, 25.0f);
  
@@ -1696,7 +1702,7 @@ index 17a4a6d..d132d6c 100644
  		TotalTime += realTimeElapsed;
  
  		if (EntryLevel && EntryLevel != Level)
-@@ -338,7 +1609,10 @@ void Engine::Run()
+@@ -338,7 +1610,10 @@ void Engine::Run()
  
  		if (EntryLevel && EntryLevel != Level)
  			EntryLevel->Tick(entryLevelElapsed, m_GamePaused);
@@ -1707,7 +1713,7 @@ index 17a4a6d..d132d6c 100644
  
  		// Pawn and HUD settings (auto switch, crosshair, FOV) can only be written once
  		// those objects exist, and they are recreated by travel and by save loads.
-@@ -363,12 +1637,18 @@ void Engine::Run()
+@@ -363,12 +1638,18 @@ void Engine::Run()
  				ExpressionValue::Variable(&CameraLocation, vecprop),
  				ExpressionValue::Variable(&CameraRotation, rotprop)
  				});
@@ -1726,7 +1732,7 @@ index 17a4a6d..d132d6c 100644
  
  		// Save the game if there is a request for it
  		if (SaveGameInfo.SaveGameSlot != DONT_SAVE_GAME)
-@@ -398,18 +1678,14 @@ void Engine::Run()
+@@ -398,18 +1679,14 @@ void Engine::Run()
  					ClientTravelInfo.TravelType = ETravelType::TRAVEL_Relative;
  					pendingInventoryTravel.clear();
  					BeginLoadingScreen(MapLabelFromURL(LevelInfo->URL.Map));
@@ -1747,7 +1753,7 @@ index 17a4a6d..d132d6c 100644
  				}
  				else
  				{
-@@ -417,9 +1693,7 @@ void Engine::Run()
+@@ -417,9 +1694,7 @@ void Engine::Run()
  					ClientTravelInfo.TravelType = ETravelType::TRAVEL_Absolute;
  					pendingInventoryTravel.clear();
  					BeginLoadingScreen(MapLabelFromURL(UnrealURL(LevelInfo->URL, LevelInfo->NextURL()).Map));
@@ -1758,7 +1764,7 @@ index 17a4a6d..d132d6c 100644
  				}
  			}
  		}
-@@ -427,9 +1701,7 @@ void Engine::Run()
+@@ -427,9 +1702,7 @@ void Engine::Run()
  		if (ClientTravelInfo.URL.HasOption("restart"))
  		{
  			BeginLoadingScreen(MapLabelFromURL(LevelInfo->URL.Map));
@@ -1769,7 +1775,7 @@ index 17a4a6d..d132d6c 100644
  		}
  
  		if (ClientTravelInfo.URL.HasOption("load"))
-@@ -453,9 +1725,7 @@ void Engine::Run()
+@@ -453,9 +1726,7 @@ void Engine::Run()
  			else
  				pendingInventoryTravel.clear();
  			BeginLoadingScreen(MapLabelFromURL(url.Map));
@@ -1780,7 +1786,7 @@ index 17a4a6d..d132d6c 100644
  		}
  
  		if (ClientTravelInfo.TravelToEntryLevel)
-@@ -812,6 +2082,11 @@ void Engine::ClientTravel(const std::string& newURL, ETravelType travelType, boo
+@@ -812,6 +2083,11 @@ void Engine::ClientTravel(const std::string& newURL, ETravelType travelType, boo
  		return;
  	}
  
@@ -1792,7 +1798,7 @@ index 17a4a6d..d132d6c 100644
  	// If the URL doesn't contain the player info, add them here.
  	// As they have to persist somehow
  	for (std::string optionKey : { "Name", "Class", "team", "skin", "Face", "Voice", "OverrideClass" })
-@@ -874,6 +2149,8 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
+@@ -874,6 +2150,8 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
  
  	if (!teleporterTag.empty())
  		url.Portal = teleporterTag;
@@ -1801,7 +1807,7 @@ index 17a4a6d..d132d6c 100644
  	for (std::string optionKey : { "Name", "Class", "team", "skin", "Face", "Voice", "OverrideClass" })
  	{
  		url.Options.push_back(optionKey + "=" + packages->GetIniValue("user", "DefaultPlayer", optionKey));
-@@ -881,6 +2158,36 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
+@@ -881,6 +2159,36 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
  	return url;
  }
  
@@ -1838,7 +1844,7 @@ index 17a4a6d..d132d6c 100644
  void Engine::LoadEntryMap()
  {
  	// The entry map is the map you see in the game when no other map is playing. For example when disconnected from a server. It is always loaded and running.
-@@ -899,6 +2206,11 @@ void Engine::LoadEntryMap()
+@@ -899,6 +2207,11 @@ void Engine::LoadEntryMap()
  
  void Engine::UnloadMap()
  {
@@ -1850,7 +1856,7 @@ index 17a4a6d..d132d6c 100644
  	if (LevelPackage && LevelPackage != EntryLevelPackage)
  		packages->UnloadPackage(LevelPackage);
  
-@@ -913,8 +2225,20 @@ void Engine::UnloadMap()
+@@ -913,8 +2226,20 @@ void Engine::UnloadMap()
  	// GC::Collect();
  }
  
@@ -1872,7 +1878,7 @@ index 17a4a6d..d132d6c 100644
  	ClientTravelInfo.URL.Clear();
  
  	if (Level)
-@@ -998,7 +2322,7 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
+@@ -998,7 +2323,7 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
  		// Note: the events may spawn actors. We can't use iterators here.
  		// Spawned objects must be initialized twice.
  		// DX breaks if SetInitialState isn't called a second time on the spawned inventory after DeusExCarcass.PostBeginPlay finishes.
@@ -1881,7 +1887,7 @@ index 17a4a6d..d132d6c 100644
  		for (size_t i = 0; i < Level->Actors.size(); i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::BeginPlay); }
  		for (size_t i = 0; i < Level->Actors.size(); i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::PostBeginPlay); }
  		for (size_t i = 0; i < Level->Actors.size(); i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::SetInitialState); }
-@@ -1020,6 +2344,14 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
+@@ -1020,6 +2345,14 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
  {
  	ClientTravelInfo.URL.Clear();
  	pendingInventoryTravel.clear(); // Loading a save is not a map switch - nothing to carry over
@@ -1896,7 +1902,7 @@ index 17a4a6d..d132d6c 100644
  
  	if (Level)
  		CallEvent(console, EventName::NotifyLevelChange);
-@@ -1071,6 +2403,9 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
+@@ -1071,6 +2404,9 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
  	GameInfo = UObject::Cast<UGameInfo>(LevelInfo->Game());
  	if (!GameInfo)
  		Exception::Throw("Save file has no GameInfo actor for " + LevelPackage->GetPackageName().ToString() + "!");
@@ -1906,7 +1912,7 @@ index 17a4a6d..d132d6c 100644
  }
  
  void Engine::PossessSavedPlayer()
-@@ -1108,6 +2443,11 @@ void Engine::PossessSavedPlayer()
+@@ -1108,6 +2444,11 @@ void Engine::PossessSavedPlayer()
  	viewport->Actor()->Player() = viewport;
  	CallEvent(viewport->Actor(), EventName::Possess);
  
@@ -1918,7 +1924,7 @@ index 17a4a6d..d132d6c 100644
  	render->OnMapLoaded();
  }
  
-@@ -1834,6 +3174,47 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1834,6 +3175,47 @@ void Engine::UpdateInput(float timeElapsed)
  
  	ConsoleGamepadState pad = consoleGamepad.Poll(timeElapsed);
  
@@ -1966,7 +1972,7 @@ index 17a4a6d..d132d6c 100644
  	if (padInputDelay > 0.0f)
  		padInputDelay = std::max(0.0f, padInputDelay - timeElapsed);
  
-@@ -1843,6 +3224,30 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1843,6 +3225,30 @@ void Engine::UpdateInput(float timeElapsed)
  	if (m_GamePaused || padInputDelay > 0.0f)
  		ReleaseGamepadGameplay();
  
@@ -1997,7 +2003,7 @@ index 17a4a6d..d132d6c 100644
  	if (consoleOverlayVisible)
  	{
  		// The console overlay owns the pad while it is up; the game is paused behind it.
-@@ -1859,6 +3264,13 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1859,6 +3265,13 @@ void Engine::UpdateInput(float timeElapsed)
  
  	if (pad.Start)
  	{
@@ -2011,7 +2017,7 @@ index 17a4a6d..d132d6c 100644
  		OpenConsoleMenu();
  		return;
  	}
-@@ -1866,6 +3278,87 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1866,6 +3279,87 @@ void Engine::UpdateInput(float timeElapsed)
  	if (!viewport->Actor())
  		return;
  
@@ -2030,7 +2036,7 @@ index 17a4a6d..d132d6c 100644
 +			{
 +				OpenConsoleOverlay();
 +				consoleMenuBarIndex = inventory ? 0 : 3;
-+				OpenOwnPage(inventory ? MenuPage::Inventory() : MenuPage::Console(), inventory ? 6 : 0);
++				OpenOwnPage(inventory ? MenuPage::Inventory() : MenuPage::Console(), inventory ? 7 : 0);
 +				return;
 +			}
 +			if (PadButtons::Pressed(PadButtons::QuickSave) && IsPlayableMap(LevelInfo->URL.Map) && autosaveTarget < 0)
@@ -2099,7 +2105,7 @@ index 17a4a6d..d132d6c 100644
  	for (auto& it : activeInputButtons)
  		viewport->Actor()->SetBool(it.first, true);
  	for (auto& it : activeInputAxes)
-@@ -1880,8 +3373,33 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1880,8 +3374,33 @@ void Engine::UpdateInput(float timeElapsed)
  		}
  	}
  
@@ -2134,13 +2140,13 @@ index 17a4a6d..d132d6c 100644
  }
  
  void Engine::ReleaseGamepadGameplay()
-@@ -1923,7 +3441,119 @@ void Engine::ReleaseGamepadGameplay()
+@@ -1923,8 +3442,121 @@ void Engine::ReleaseGamepadGameplay()
  	release(padNextItemDown, IK_RightBracket);
  	release(padUseItemDown, IK_Enter);
  	release(padTranslatorDown, IK_F2);
 +	release(padDuckDown, IK_C);
-+}
-+
+ }
+ 
 +#if defined(SURREAL_CONSOLE)
 +void Engine::StartOfLevel()
 +{
@@ -2150,6 +2156,7 @@ index 17a4a6d..d132d6c 100644
 +		ComeBack::Watch();
 +		GiveGemDagger();
 +		Frame::DamageScale = ScaleDamage;
++		Frame::AimShot = AimHelper::Shot;
 +		Upgrades::StartOfLevel();
 +		if (const std::string hand = packages->GetIniValue("user", "SurrealConsole", "WeaponHand"); !hand.empty())
 +			ExecCommand({ "SetHand", hand });
@@ -2249,12 +2256,13 @@ index 17a4a6d..d132d6c 100644
 +	ClientTravelInfo.URL = UnrealURL("?restart");
 +	ClientTravelInfo.TravelType = ETravelType::TRAVEL_Relative;
 +	ClientTravelInfo.TransferItems = false;
- }
++}
 +#endif
- 
++
  void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
  {
-@@ -1987,10 +3617,15 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
+ 	if (!viewport || !viewport->Actor() || !pad.Connected)
+@@ -1987,10 +3619,15 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
  	// bInvertMouse is the game's setting and its look code flips the axis itself.
  	const float lookScale = std::max(0.1f, consoleMenuMouseSensitivity / 5.0f);
  	const float invert = consoleInvertLook ? -1.0f : 1.0f;
@@ -2273,7 +2281,7 @@ index 17a4a6d..d132d6c 100644
  		padWroteLook = true;
  	}
  	else if (padWroteLook)
-@@ -2008,33 +3643,49 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
+@@ -2008,33 +3645,49 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
  	// Buttons go through the normal keybinding path, so the game's own binds apply.
  	// Every edge is logged: a button that acts as two things at once is otherwise
  	// indistinguishable from a stray binding elsewhere in the input stack.
@@ -2334,7 +2342,7 @@ index 17a4a6d..d132d6c 100644
  
  	// Firing: a short pulse per trigger press, plus a steady level while a trigger is held.
  	// The pulse alone meant a held trigger rumbled once (and a charge shot, which fires
-@@ -2334,9 +3985,9 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
+@@ -2334,9 +3987,9 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
  			else
  				delta *= 16;
  
@@ -2346,7 +2354,7 @@ index 17a4a6d..d132d6c 100644
  				if (it != inputAliases.end())
  				{
  					InputCommand(it->second, key, delta);
-@@ -2380,9 +4031,50 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
+@@ -2380,9 +4033,50 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
  	}
  }
  
@@ -2398,7 +2406,7 @@ index 17a4a6d..d132d6c 100644
  	{
  		if (!target)
  			continue;
-@@ -2406,16 +4098,38 @@ bool Engine::ExecCommand(const Array<std::string>& args)
+@@ -2406,16 +4100,38 @@ bool Engine::ExecCommand(const Array<std::string>& args)
  
  				if (argindex + 1 < args.size())
  				{
@@ -2439,7 +2447,7 @@ index 17a4a6d..d132d6c 100644
  					default: LogMessage("Unsupported value type found in Engine.ExecCommand"); return false;
  					}
  				}
-@@ -2434,6 +4148,7 @@ bool Engine::ExecCommand(const Array<std::string>& args)
+@@ -2434,6 +4150,7 @@ bool Engine::ExecCommand(const Array<std::string>& args)
  					case ExpressionValueType::ValueFloat: vmArgs.push_back(ExpressionValue::FloatValue(0.0f)); break;
  					case ExpressionValueType::ValueString: vmArgs.push_back(ExpressionValue::StringValue({})); break;
  					case ExpressionValueType::ValueName: vmArgs.push_back(ExpressionValue::NameValue({})); break;
@@ -2447,7 +2455,7 @@ index 17a4a6d..d132d6c 100644
  					default: LogMessage("Unsupported value type found in Engine.ExecCommand"); return false;
  					}
  				}
-@@ -2528,6 +4243,7 @@ void Engine::OpenConsoleMenu()
+@@ -2528,6 +4245,7 @@ void Engine::OpenConsoleMenu()
  {
  #if defined(SURREAL_CONSOLE)
  	OpenConsoleOverlay();
@@ -2455,7 +2463,7 @@ index 17a4a6d..d132d6c 100644
  	return;
  #else
  	if (consoleMenu || consoleMenuVisible)
-@@ -2578,7 +4294,60 @@ namespace
+@@ -2578,7 +4296,61 @@ namespace
  		MusicVolume = 15,
  		SoundVolume = 16,
  		Back = 18,
@@ -2513,11 +2521,12 @@ index 17a4a6d..d132d6c 100644
 +		View = 70,
 +		LampShadows = 71,
 +		BouncedLight = 72,
-+		ShinyFloors = 73
++		ShinyFloors = 73,
++		TrueShots = 74
  	};
  
  	// Fixed number of writable slots; the load page lists only the ones that exist.
-@@ -2589,6 +4358,121 @@ namespace
+@@ -2589,6 +4361,122 @@ namespace
  		return value ? "On" : "Off";
  	}
  
@@ -2601,6 +2610,7 @@ index 17a4a6d..d132d6c 100644
 +		case ConsoleOverlaySetting::SmartEnemies: return { &UPawn::SmartEnemies, "SmartEnemies" };
 +		case ConsoleOverlaySetting::KeepDesign: return { &Balance::KeepDesign, "KeepDesign" };
 +		case ConsoleOverlaySetting::MiniBosses: return { &Elites::MiniBosses, "MiniBosses" };
++		case ConsoleOverlaySetting::TrueShots: return { &AimHelper::TrueShots, "TrueShots" };
 +		case ConsoleOverlaySetting::GunUpgrades: return { &Upgrades::Enabled, "GunUpgrades" };
 +		case ConsoleOverlaySetting::AutoScale: return { device ? &device->AutoRenderScale : nullptr, "AutoSupersampling" };
 +		default: return {};
@@ -2639,7 +2649,7 @@ index 17a4a6d..d132d6c 100644
  	// The engine stores volumes as 0..255; ten steps is what a stick can pick on a pad.
  	std::string VolumeLabel(int volume)
  	{
-@@ -2621,21 +4505,102 @@ void Engine::BuildConsoleOverlayPage()
+@@ -2621,21 +4509,103 @@ void Engine::BuildConsoleOverlayPage()
  
  	auto addItem = [this](const std::string& label, int action)
  	{
@@ -2662,6 +2672,7 @@ index 17a4a6d..d132d6c 100644
 +			addItem("New Game", 1);
 +			addItem("Save Game", 2);
 +			addItem("Load Game", 3);
++			addItem("Online Servers", 18);
 +			addItem("Restart Level", 8);
 +			addItem("-", -3);
 +			addItem("Inventory", 12);
@@ -2756,7 +2767,7 @@ index 17a4a6d..d132d6c 100644
  	}
  	else if (consoleOverlayPage == ConsoleOverlayPage::Difficulty)
  	{
-@@ -2644,40 +4609,106 @@ void Engine::BuildConsoleOverlayPage()
+@@ -2644,40 +4614,107 @@ void Engine::BuildConsoleOverlayPage()
  		addItem("Medium", 1);
  		addItem("Hard", 2);
  		addItem("Unreal", 3);
@@ -2832,6 +2843,7 @@ index 17a4a6d..d132d6c 100644
 +			addItem("Look inversion: " + OnOff(consoleInvertLook), 5);
 +			addItem(std::string("Stick response: ") + (AimHelper::Curve == AimHelper::Linear ? "Even" : AimHelper::Curve == AimHelper::Smooth ? "Smooth" : "Fine"), 49);
 +			addItem(std::string("Aim help: ") + (AimHelper::Help == AimHelper::NoHelp ? "Off" : AimHelper::Help == AimHelper::Light ? "Light" : "Normal"), 48);
++			addItem("Shots go to the crosshair: " + OnOff(AimHelper::TrueShots), 74);
 +			addItem("Auto aim: " + OnOff(consoleAutoAim), 7);
 +			addItem(std::string("Weapon wheel: ") + (WeaponWheel::Mode == WeaponWheel::Off ? "Off" : WeaponWheel::Mode == WeaponWheel::HoldBumper ? "Hold LB" : "Hold D-pad down"), 47);
 +			addItem("Stick deadzone: " + TwoDecimals(consoleMenuDeadzone), 3);
@@ -2889,7 +2901,7 @@ index 17a4a6d..d132d6c 100644
  	}
  	else if (consoleOverlayPage == ConsoleOverlayPage::Save)
  	{
-@@ -2694,17 +4725,296 @@ void Engine::BuildConsoleOverlayPage()
+@@ -2694,17 +4731,296 @@ void Engine::BuildConsoleOverlayPage()
  			}
  			addItem("Slot " + std::to_string(slot + 1) + ": " + map, slot);
  		}
@@ -3191,7 +3203,7 @@ index 17a4a6d..d132d6c 100644
  	}
  }
  
-@@ -2716,6 +5026,9 @@ void Engine::OpenConsoleOverlay()
+@@ -2716,6 +5032,9 @@ void Engine::OpenConsoleOverlay()
  	consoleOverlayVisible = true;
  	consoleOverlayPage = ConsoleOverlayPage::Root;
  	consoleOverlayIndex = 0;
@@ -3201,7 +3213,7 @@ index 17a4a6d..d132d6c 100644
  	BuildConsoleOverlayPage();
  
  	// UE1 pauses through Level.Pauser, so setting the pauser and SetPause together is what
-@@ -2736,15 +5049,94 @@ void Engine::OpenConsoleOverlay()
+@@ -2736,15 +5055,94 @@ void Engine::OpenConsoleOverlay()
  	LogMessage("Console menu: overlay opened");
  }
  
@@ -3299,7 +3311,7 @@ index 17a4a6d..d132d6c 100644
  		return;
  	}
  
-@@ -2755,34 +5147,109 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2755,34 +5153,109 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		{
  			// Back is the same answer as Cancel: return to the page that asked.
  			consoleOverlayPage = consoleConfirmKind == 1 ? ConsoleOverlayPage::Save
@@ -3415,7 +3427,7 @@ index 17a4a6d..d132d6c 100644
  	}
  
  	const bool settingsPage = consoleOverlayPage == ConsoleOverlayPage::Settings;
-@@ -2795,6 +5262,39 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2795,6 +5268,39 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		switch ((ConsoleOverlaySetting)stepAction)
  		{
  		default:
@@ -3455,7 +3467,7 @@ index 17a4a6d..d132d6c 100644
  			break;
  		case ConsoleOverlaySetting::Brightness:
  			ApplyBrightness(consoleMenuBrightness + step * 0.05f);
-@@ -2836,6 +5336,32 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2836,6 +5342,32 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			ApplyCrosshair(step > 0.0f);
  			BuildConsoleOverlayPage();
  			break;
@@ -3488,7 +3500,7 @@ index 17a4a6d..d132d6c 100644
  		case ConsoleOverlaySetting::PostProcessing:
  			ApplyPostProcessing(step > 0.0f);
  			BuildConsoleOverlayPage();
-@@ -2876,6 +5402,38 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2876,6 +5408,38 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			ApplyCrosshair(!consoleCrosshair);
  			BuildConsoleOverlayPage();
  			break;
@@ -3527,7 +3539,7 @@ index 17a4a6d..d132d6c 100644
  		case ConsoleOverlaySetting::PostProcessing:
  			ApplyPostProcessing(!consolePostProcess);
  			BuildConsoleOverlayPage();
-@@ -2885,21 +5443,85 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2885,21 +5449,85 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			consoleOverlayIndex = 0;
  			BuildConsoleOverlayPage();
  			break;
@@ -3620,7 +3632,7 @@ index 17a4a6d..d132d6c 100644
  		{
  			// Remembered, so the next New game opens on the same difficulty.
  			consoleDifficulty = action;
-@@ -2910,6 +5532,13 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2910,6 +5538,13 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		return;
  	}
  
@@ -3634,7 +3646,7 @@ index 17a4a6d..d132d6c 100644
  	if (consoleOverlayPage == ConsoleOverlayPage::Confirm)
  	{
  		const int kind = consoleConfirmKind;
-@@ -2921,7 +5550,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2921,7 +5556,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		{
  			// Cancel, or a question that lost its subject: back to where it came from.
  			consoleOverlayPage = kind == 1 ? ConsoleOverlayPage::Save
@@ -3643,7 +3655,7 @@ index 17a4a6d..d132d6c 100644
  			consoleOverlayIndex = 0;
  			BuildConsoleOverlayPage();
  		}
-@@ -2937,6 +5566,16 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2937,6 +5572,16 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		{
  			LoadConsoleSaveSlot(slot);
  		}
@@ -3660,7 +3672,7 @@ index 17a4a6d..d132d6c 100644
  		else
  		{
  			CloseConsoleOverlay();
-@@ -2947,13 +5586,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2947,13 +5592,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  
  	if (consoleOverlayPage == ConsoleOverlayPage::Save)
  	{
@@ -3675,7 +3687,7 @@ index 17a4a6d..d132d6c 100644
  		{
  			// Writing over a save is worth one question, and the slot may already hold a map.
  			std::string map;
-@@ -2976,18 +5609,17 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2976,18 +5615,17 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  
  	if (consoleOverlayPage == ConsoleOverlayPage::Load)
  	{
@@ -3701,7 +3713,7 @@ index 17a4a6d..d132d6c 100644
  			consoleOverlayPage = ConsoleOverlayPage::Confirm;
  			consoleOverlayIndex = 0;
  			BuildConsoleOverlayPage();
-@@ -2995,15 +5627,85 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2995,15 +5633,88 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		return;
  	}
  
@@ -3733,6 +3745,9 @@ index 17a4a6d..d132d6c 100644
  		break;
 +	case 6:
 +		OpenOwnPage(MenuPage::Console(), consoleOverlayIndex);
++		break;
++	case 18:
++		OpenOwnPage(MenuPage::Servers(), consoleOverlayIndex);
 +		break;
 +	case 12:
 +		OpenOwnPage(MenuPage::Inventory(), consoleOverlayIndex);
@@ -3790,7 +3805,7 @@ index 17a4a6d..d132d6c 100644
  		break;
  	case 2:
  		consoleOverlayPage = ConsoleOverlayPage::Save;
-@@ -3015,15 +5717,10 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -3015,15 +5726,10 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		consoleOverlayIndex = 0;
  		BuildConsoleOverlayPage();
  		break;
@@ -3807,7 +3822,7 @@ index 17a4a6d..d132d6c 100644
  		consoleOverlayPage = ConsoleOverlayPage::Confirm;
  		consoleOverlayIndex = 0;
  		BuildConsoleOverlayPage();
-@@ -3031,6 +5728,31 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -3031,6 +5737,31 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  	}
  }
  
@@ -3839,7 +3854,7 @@ index 17a4a6d..d132d6c 100644
  void Engine::LoadConsoleSaveSlot(int slot)
  {
  	// Unpause first, exactly as the desktop menu does before it travels.
-@@ -3041,6 +5763,19 @@ void Engine::LoadConsoleSaveSlot(int slot)
+@@ -3041,6 +5772,19 @@ void Engine::LoadConsoleSaveSlot(int slot)
  		LoadFromSaveFile(UnrealURL("?load=" + std::to_string(slot)));
  		PossessSavedPlayer();
  		LogMessage("Console menu: loaded " + (Level && Level->package ? Level->package->GetPackageName().ToString() : std::string("?")));
@@ -3859,7 +3874,7 @@ index 17a4a6d..d132d6c 100644
  	}
  	catch (const std::exception& e)
  	{
-@@ -3065,18 +5800,297 @@ void Engine::CloseConsoleOverlay()
+@@ -3065,18 +5809,299 @@ void Engine::CloseConsoleOverlay()
  	// confirming press does not immediately act in game.
  	padInputDelay = 0.3f;
  	ReleaseAllInput();
@@ -3884,6 +3899,7 @@ index 17a4a6d..d132d6c 100644
 +			case 10: return "Copies what was added on the computer since: mods, maps, textures.";
 +			case 11: return "Another copy of the game, or another server.";
 +			case 12: return "Everything you carry, with a closer look. Take a gun in hand or use an item from there.";
++			case 18: return "Who is playing Unreal on the internet right now, and where.";
 +			case 5: return "Leave Unreal.";
 +			default: return "";
 +			}
@@ -3934,6 +3950,7 @@ index 17a4a6d..d132d6c 100644
 +		case ConsoleOverlaySetting::MenuLook: return "The looks that the menus of the game come in.";
 +		case ConsoleOverlaySetting::CleanHud: return "A few plain numbers that fade while nothing happens, instead of the game's HUD.";
 +		case ConsoleOverlaySetting::WeaponWheel: return "Hold for all your guns, pick with the right stick, let go. A short press works as before.";
++		case ConsoleOverlaySetting::TrueShots: return "Off is as in 1998: shots leave the gun straight ahead and land a little low and to its side.";
 +		case ConsoleOverlaySetting::AimHelp: return "The crosshair slows down a little over an enemy. It never aims by itself.";
 +		case ConsoleOverlaySetting::StickResponse: return "Smooth and Fine give the middle of the stick more care, and turn faster all the way out.";
 +		case ConsoleOverlaySetting::Autosave: return "Saves at the start of a level, and every few minutes when no one is after you.";
@@ -4161,7 +4178,7 @@ index 17a4a6d..d132d6c 100644
  	// Everything else is dimmed while the menu is up; the menu itself is the exception.
  	float savedCanvasDim = 1.0f;
  	if (render.Device)
-@@ -3085,84 +6099,310 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
+@@ -3085,84 +6110,310 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
  		render.Device->CanvasDim = 1.0f;
  	}
  
@@ -4540,7 +4557,7 @@ index 17a4a6d..d132d6c 100644
  
  	if (render.Device)
  		render.Device->CanvasDim = savedCanvasDim;
-@@ -3252,7 +6492,21 @@ bool Engine::SaveGameFromMenu(int slot)
+@@ -3252,7 +6503,21 @@ bool Engine::SaveGameFromMenu(int slot)
  	const std::string description = Level->package->GetPackageName().ToString();
  	try
  	{
@@ -4562,7 +4579,7 @@ index 17a4a6d..d132d6c 100644
  		LogMessage("Console menu: saved slot " + std::to_string(slot) + " (" + description + ")");
  		return true;
  	}
-@@ -3265,35 +6519,49 @@ bool Engine::SaveGameFromMenu(int slot)
+@@ -3265,35 +6530,49 @@ bool Engine::SaveGameFromMenu(int slot)
  
  void Engine::StartNewGame()
  {
@@ -4632,7 +4649,7 @@ index 17a4a6d..d132d6c 100644
  }
  
  void Engine::ApplyMusicVolume(int volume)
-@@ -3981,7 +7249,7 @@ void Engine::ApplyPostProcessing(bool enabled)
+@@ -3981,7 +7260,7 @@ void Engine::ApplyPostProcessing(bool enabled)
  	consolePostProcess = enabled;
  	if (window && window->GetRenderDevice())
  		window->GetRenderDevice()->PostProcess = enabled;
@@ -9096,6 +9113,697 @@ index 287956c..f919a4a 100644
  	UPlayerPawn* SelfPlayerPawn = UObject::Cast<UPlayerPawn>(Self);
  	SelfPlayerPawn->Level()->URL.AddOrReplaceOption(NewOption + "=" + NewValue);
  	if (bSaveDefault)
+diff --git a/src/SurrealEngine/SurrealEngine/Net/ServerList.cpp b/src/SurrealEngine/SurrealEngine/Net/ServerList.cpp
+new file mode 100644
+index 0000000..e2e22dc
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/Net/ServerList.cpp
+@@ -0,0 +1,399 @@
++
++#include "Precomp.h"
++#include "ServerList.h"
++#include "Sockets.h"
++#include "Utils/Logger.h"
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <cstdlib>
++#include <mutex>
++#include <thread>
++
++namespace
++{
++	typedef std::chrono::steady_clock Clock;
++
++	int Since(Clock::time_point then)
++	{
++		return (int)std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - then).count();
++	}
++
++	struct Master { const char* Host; int Port; };
++	const Master Masters[] = { { "master.333networks.com", 28900 }, { "master.oldunreal.com", 28900 }, { "master.errorist.eu", 28900 } };
++
++	// What the game calls itself towards master servers, and the word that goes with it
++	const char* const GameName = "unreal";
++	const char* const GameWord = "DAncRK";
++
++	std::string Printable(const std::string& text)
++	{
++		std::string clean;
++		for (size_t i = 0; i < text.size(); i++)
++		{
++			const unsigned char c = (unsigned char)text[i];
++			if (c == 27)
++				i += 3;		// a colour, and the three numbers that say which
++			else if (c >= 32 && c != 127)
++				clean += (char)c;
++		}
++		const size_t first = clean.find_first_not_of(' '), last = clean.find_last_not_of(' ');
++		return first == std::string::npos ? std::string() : clean.substr(first, last - first + 1);
++	}
++
++	std::string Get(const std::map<std::string, std::string>& values, const char* key)
++	{
++		const auto it = values.find(key);
++		return it == values.end() ? std::string() : it->second;
++	}
++
++	int Number(const std::string& text) { return std::atoi(text.c_str()); }
++}
++
++struct ServerList::Work
++{
++	mutable std::mutex Lock;
++	std::vector<GameServer> List;
++	std::vector<GameServer> Ask;	// who is to be asked for details
++	std::string Trouble;
++	std::atomic<bool> Stop{ false }, Busy{ true };
++
++	bool Add(GameServer server)
++	{
++		std::lock_guard<std::mutex> hold(Lock);
++		for (GameServer& other : List)
++		{
++			if (other.SameAs(server))
++			{
++				other.Own = other.Own || server.Own;
++				if (!server.Asked.empty())
++					other.Asked = server.Asked;
++				return false;
++			}
++		}
++		List.push_back(std::move(server));
++		return true;
++	}
++
++	void Take(uint32_t address, int port, int ping, const std::string& reply)
++	{
++		const auto values = Parse(reply);
++		std::lock_guard<std::mutex> hold(Lock);
++		for (GameServer& server : List)
++		{
++			if (server.Address != address || server.QueryPort != port)
++				continue;
++			if (values.count("hostname") || values.count("hostport"))
++			{
++				if (!server.Answered)
++					server.Ping = std::max(ping, 1);
++				server.Answered = true;
++				server.Name = Printable(Get(values, "hostname"));
++				if (server.Name.empty())
++					server.Name = Printable(Get(values, "shortname"));
++				if (const int gamePort = Number(Get(values, "hostport")))
++					server.Port = gamePort;
++				server.Map = Printable(Get(values, "mapname"));
++				if (server.Map.empty() || server.Map == "Untitled")
++					server.Map = Printable(Get(values, "mapfilename"));
++				server.Kind = Printable(Get(values, "gametype"));
++				server.Players = Number(Get(values, "numplayers"));
++				server.Places = Number(Get(values, "maxplayers"));
++				server.Version = Get(values, "gamever");
++				server.OldestVersion = Get(values, "mingamever");
++				const std::string password = Get(values, "password");
++				server.Password = !password.empty() && password != "0" && password != "False" && password != "false";
++			}
++			for (const auto& value : values)
++			{
++				const std::string& key = value.first;
++				const size_t bar = key.rfind('_');
++				const bool person = bar != std::string::npos && bar + 1 < key.size() && std::all_of(key.begin() + bar + 1, key.end(), [](char c) { return c >= '0' && c <= '9'; });
++				if (person)
++				{
++					const size_t which = (size_t)Number(key.substr(bar + 1));
++					if (which > 63)
++						continue;
++					if (server.Who.size() <= which)
++						server.Who.resize(which + 1);
++					const std::string what = key.substr(0, bar);
++					if (what == "player") server.Who[which].Name = Printable(value.second);
++					else if (what == "frags") server.Who[which].Frags = Number(value.second);
++					else if (what == "ping") server.Who[which].Ping = Number(value.second);
++				}
++				else if (key != "queryid" && key != "final")
++				{
++					server.Rules[key] = Printable(value.second);
++				}
++			}
++		}
++	}
++
++	// One master after the other gives its addresses. Most know the same servers.
++	void AskMasters()
++	{
++		int answered = 0;
++		for (const Master& master : Masters)
++		{
++			if (Stop)
++				return;
++			const uint32_t address = Net::Find(master.Host);
++			TcpSocket line;
++			if (!address || !line.Connect(address, master.Port, 4000))
++			{
++				LogMessage("Servers: no connection to " + std::string(master.Host));
++				continue;
++			}
++			std::string text;
++			const auto until = [&](const std::string& mark, size_t more)
++			{
++				const Clock::time_point start = Clock::now();
++				while (!Stop && !line.Closed && Since(start) < 6000 && text.size() < 1024 * 1024)
++				{
++					const size_t at = text.find(mark);
++					if (at != std::string::npos && text.size() >= at + mark.size() + more)
++						return true;
++					text += line.Receive(200);
++				}
++				const size_t at = text.find(mark);
++				return at != std::string::npos && text.size() >= at + mark.size() + more;
++			};
++			if (!until("\\secure\\", 6))
++				continue;
++			const std::string question = text.substr(text.find("\\secure\\") + 8, 6);
++			text.clear();
++			line.Send(std::string("\\gamename\\") + GameName + "\\location\\0\\validate\\" + ServerList::Answer(question, GameWord) + "\\final\\"
++				+ "\\list\\\\gamename\\" + GameName + "\\final\\");
++			until("\\final\\", 0);
++			int count = 0;
++			for (const auto& found : ServerList::Addresses(text))
++			{
++				GameServer server;
++				server.Address = Net::Find(found.first);
++				server.QueryPort = found.second;
++				if (server.Address && Add(server))
++					count++;
++			}
++			answered += text.empty() ? 0 : 1;
++			LogMessage("Servers: " + std::to_string(count) + " new ones from " + master.Host);
++		}
++		if (!answered)
++		{
++			std::lock_guard<std::mutex> hold(Lock);
++			Trouble = "None of the server lists on the internet answered. Is the console online?";
++		}
++	}
++
++	void Run(const std::vector<std::string>& own)
++	{
++		for (std::string where : own)
++		{
++			GameServer server;
++			const size_t colon = where.find(':');
++			if (colon != std::string::npos)
++				server.Port = Number(where.substr(colon + 1));
++			server.Address = Net::Find(where.substr(0, colon));
++			server.QueryPort = server.Port + 1;		// as every server does it unless told otherwise
++			server.Own = true;
++			server.Name = server.Asked = where;
++			if (server.Address)
++				Add(server);
++		}
++
++		std::thread masters([this] { AskMasters(); MastersDone = true; });
++
++		// Asks everyone it does not know yet, a few at a time so that a home router keeps up
++		UdpSocket socket;
++		struct Asked { uint32_t Address; int Port, Times; Clock::time_point When; bool Done; };
++		std::vector<Asked> asked;
++		Clock::time_point quiet = Clock::now(), lastSent = Clock::now();
++		while (!Stop)
++		{
++			std::vector<GameServer> servers, details;
++			{
++				std::lock_guard<std::mutex> hold(Lock);
++				servers = List;
++				details.swap(Ask);
++			}
++			for (const GameServer& server : servers)
++			{
++				if (std::none_of(asked.begin(), asked.end(), [&](const Asked& other) { return other.Address == server.Address && other.Port == server.QueryPort; }))
++					asked.push_back({ server.Address, server.QueryPort, 0, Clock::now(), false });
++			}
++			int sent = 0;
++			bool waiting = false;
++			for (Asked& one : asked)
++			{
++				if (one.Done || (one.Times == 3 && Since(one.When) > 1200))
++					continue;
++				waiting = true;
++				if (sent < 4 && one.Times < 3 && (one.Times == 0 || Since(one.When) > 1200))
++				{
++					socket.Send(one.Address, one.Port, "\\info\\", 6);
++					one.Times++;
++					one.When = Clock::now();
++					sent++;
++				}
++			}
++			for (const GameServer& server : details)
++				socket.Send(server.Address, server.QueryPort, "\\status\\", 8);
++
++			char data[4096];
++			uint32_t address = 0;
++			int port = 0;
++			const Clock::time_point start = Clock::now();
++			do
++			{
++				const int got = socket.Receive(address, port, data, sizeof(data), 15);
++				if (got <= 0)
++					continue;
++				int ping = 0;
++				for (Asked& one : asked)
++				{
++					if (one.Address == address && one.Port == port && !one.Done)
++					{
++						one.Done = true;
++						ping = Since(one.When);
++					}
++				}
++				Take(address, port, ping, std::string(data, got));
++			} while (Since(start) < 30 && !Stop);
++			if (waiting || !MastersDone)
++				quiet = Clock::now();
++			Busy = Since(quiet) < 100;
++		}
++		masters.join();
++	}
++
++	std::atomic<bool> MastersDone{ false };
++};
++
++ServerList::ServerList() = default;
++
++ServerList::~ServerList()
++{
++	if (Now)
++		Now->Stop = true;
++}
++
++void ServerList::Refresh(const std::vector<std::string>& own)
++{
++	if (Now)
++		Now->Stop = true;
++	Now = std::make_shared<Work>();
++	std::thread([work = Now, own] { work->Run(own); }).detach();
++}
++
++void ServerList::AskDetails(const GameServer& server)
++{
++	if (!Now)
++		return;
++	std::lock_guard<std::mutex> hold(Now->Lock);
++	for (GameServer& other : Now->List)
++	{
++		if (other.SameAs(server))
++		{
++			other.Who.clear();
++			other.Detailed = true;
++		}
++	}
++	Now->Ask.push_back(server);
++}
++
++std::vector<GameServer> ServerList::Servers() const
++{
++	if (!Now)
++		return {};
++	std::lock_guard<std::mutex> hold(Now->Lock);
++	return Now->List;
++}
++
++bool ServerList::Busy() const { return Now && Now->Busy; }
++
++std::string ServerList::Trouble() const
++{
++	if (!Now)
++		return {};
++	std::lock_guard<std::mutex> hold(Now->Lock);
++	return Now->Trouble;
++}
++
++std::string GameServer::Where() const
++{
++	return Net::Text(Address) + ":" + std::to_string(Port);
++}
++
++// A stream of bytes that the word sets up, laid over the question and written in letters.
++std::string ServerList::Answer(const std::string& question, const std::string& key)
++{
++	uint8_t table[256];
++	for (int i = 0; i < 256; i++)
++		table[i] = (uint8_t)i;
++	uint8_t a = 0, b = 0;
++	for (int i = 0; i < 256; i++)
++	{
++		a = (uint8_t)(a + table[i] + (uint8_t)key[i % key.size()]);
++		std::swap(table[a], table[i]);
++	}
++	std::string bytes;
++	a = 0;
++	for (const char c : question)
++	{
++		a = (uint8_t)(a + (uint8_t)c + 1);
++		b = (uint8_t)(b + table[a]);
++		std::swap(table[a], table[b]);
++		bytes += (char)((uint8_t)c ^ table[(uint8_t)(table[a] + table[b])]);
++	}
++	while (bytes.size() % 3)
++		bytes += '\0';
++	static const char letters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++	std::string text;
++	for (size_t i = 0; i < bytes.size(); i += 3)
++	{
++		const uint32_t three = ((uint8_t)bytes[i] << 16) | ((uint8_t)bytes[i + 1] << 8) | (uint8_t)bytes[i + 2];
++		for (int shift = 18; shift >= 0; shift -= 6)
++			text += letters[(three >> shift) & 63];
++	}
++	return text;
++}
++
++// "\key\value\key\value"
++std::map<std::string, std::string> ServerList::Parse(const std::string& reply)
++{
++	std::map<std::string, std::string> values;
++	size_t at = reply.find('\\');
++	while (at != std::string::npos)
++	{
++		const size_t second = reply.find('\\', at + 1);
++		if (second == std::string::npos)
++			break;
++		const size_t end = reply.find('\\', second + 1);
++		std::string key = reply.substr(at + 1, second - at - 1);
++		for (char& c : key)
++			c = (char)std::tolower((unsigned char)c);
++		if (!key.empty() && key.size() < 64)
++			values[key] = reply.substr(second + 1, end == std::string::npos ? std::string::npos : end - second - 1);
++		at = end;
++	}
++	return values;
++}
++
++// "\ip\address:port\ip\address:port\final\", and the form of 227's own masters, "\nl\address:port:gameport"
++std::vector<std::pair<std::string, int>> ServerList::Addresses(const std::string& reply)
++{
++	std::vector<std::pair<std::string, int>> found;
++	size_t at = 0;
++	while (at < reply.size() && found.size() < 2000)
++	{
++		const size_t end = std::min(reply.find('\\', at), reply.size());
++		const std::string part = reply.substr(at, end - at);
++		at = end + 1;
++		const size_t colon = part.find(':');
++		if (colon == std::string::npos || colon == 0 || part.find_first_not_of("0123456789.:") != std::string::npos)
++			continue;
++		const int port = Number(part.substr(colon + 1));
++		if (port > 0 && port < 65536)
++			found.push_back({ part.substr(0, colon), port });
++	}
++	return found;
++}
+diff --git a/src/SurrealEngine/SurrealEngine/Net/ServerList.h b/src/SurrealEngine/SurrealEngine/Net/ServerList.h
+new file mode 100644
+index 0000000..36e3f16
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/Net/ServerList.h
+@@ -0,0 +1,55 @@
++#pragma once
++
++#include <cstdint>
++#include <map>
++#include <memory>
++#include <string>
++#include <vector>
++
++// A game server on the internet, with what it told about itself
++struct GameServer
++{
++	uint32_t Address = 0;
++	int QueryPort = 0, Port = 7777;
++	bool Answered = false, Own = false;		// own: from the player's list, not from a master server
++	int Ping = 0;							// milliseconds
++	std::string Asked;						// an own one's address as the player wrote it
++	std::string Name, Map, Kind, Version, OldestVersion;
++	int Players = 0, Places = 0;
++	bool Password = false;
++
++	// Only when it was asked for its details
++	bool Detailed = false;
++	struct Player { std::string Name; int Frags = 0, Ping = 0; };
++	std::vector<Player> Who;
++	std::map<std::string, std::string> Rules;
++
++	std::string Where() const;				// address:port
++	bool SameAs(const GameServer& other) const { return Address == other.Address && QueryPort == other.QueryPort; }
++};
++
++// Finds servers in the background. The master servers have the addresses, and each server is then
++// asked about itself.
++class ServerList
++{
++public:
++	ServerList();
++	~ServerList();
++
++	// Forgets what it has and starts over. Own servers are addresses, "host" or "host:port".
++	void Refresh(const std::vector<std::string>& own);
++	void AskDetails(const GameServer& server);
++
++	std::vector<GameServer> Servers() const;
++	bool Busy() const;
++	std::string Trouble() const;			// why there are none, "" when all is well
++
++	// The answer that a master server wants to its question, as the game gives it
++	static std::string Answer(const std::string& question, const std::string& key);
++	static std::map<std::string, std::string> Parse(const std::string& reply);
++	static std::vector<std::pair<std::string, int>> Addresses(const std::string& reply);
++
++private:
++	struct Work;
++	std::shared_ptr<Work> Now;		// a thread that is still waiting keeps its own hold on it
++};
+diff --git a/src/SurrealEngine/SurrealEngine/Net/Sockets.cpp b/src/SurrealEngine/SurrealEngine/Net/Sockets.cpp
+new file mode 100644
+index 0000000..06d0162
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/Net/Sockets.cpp
+@@ -0,0 +1,170 @@
++
++#include "Precomp.h"
++#include "Sockets.h"
++#include <cstring>
++
++#ifdef WIN32
++#include <WinSock2.h>
++#include <WS2tcpip.h>
++#pragma comment(lib, "ws2_32.lib")
++#else
++#include <arpa/inet.h>
++#include <cerrno>
++#include <fcntl.h>
++#include <netdb.h>
++#include <netinet/in.h>
++#include <sys/select.h>
++#include <sys/socket.h>
++#include <unistd.h>
++#endif
++
++namespace
++{
++#ifdef WIN32
++	typedef SOCKET Handle_t;
++	typedef int Length;
++	void Shut(intptr_t handle) { closesocket((SOCKET)handle); }
++	void DoNotWait(intptr_t handle) { u_long yes = 1; ioctlsocket((SOCKET)handle, FIONBIO, &yes); }
++	bool StillConnecting() { return WSAGetLastError() == WSAEWOULDBLOCK; }
++	void Start()
++	{
++		static const bool started = [] { WSADATA data; return WSAStartup(MAKEWORD(2, 2), &data) == 0; }();
++		(void)started;
++	}
++#else
++	typedef int Handle_t;
++	typedef socklen_t Length;
++	void Shut(intptr_t handle) { close((int)handle); }
++	void DoNotWait(intptr_t handle) { fcntl((int)handle, F_SETFL, fcntl((int)handle, F_GETFL, 0) | O_NONBLOCK); }
++	bool StillConnecting() { return errno == EINPROGRESS; }
++	void Start() {}
++#endif
++
++	sockaddr_in Make(uint32_t address, int port)
++	{
++		sockaddr_in to;
++		std::memset(&to, 0, sizeof(to));
++		to.sin_family = AF_INET;
++		to.sin_addr.s_addr = address;
++		to.sin_port = htons((uint16_t)port);
++		return to;
++	}
++
++	bool Wait(intptr_t handle, int milliseconds, bool writing)
++	{
++		fd_set set, failed;
++		FD_ZERO(&set);
++		FD_ZERO(&failed);
++		FD_SET((Handle_t)handle, &set);
++		FD_SET((Handle_t)handle, &failed);
++		timeval time;
++		time.tv_sec = milliseconds / 1000;
++		time.tv_usec = (milliseconds % 1000) * 1000;
++		return select((int)handle + 1, writing ? nullptr : &set, writing ? &set : nullptr, &failed, &time) > 0 && FD_ISSET((Handle_t)handle, &set);
++	}
++}
++
++UdpSocket::UdpSocket()
++{
++	Start();
++	Handle = (intptr_t)socket(AF_INET, SOCK_DGRAM, 0);
++	if (Handle == -1)
++		return;
++	DoNotWait(Handle);
++	int room = 256 * 1024;
++	setsockopt((Handle_t)Handle, SOL_SOCKET, SO_RCVBUF, (const char*)&room, sizeof(room));
++	const sockaddr_in here = Make(0, 0);
++	if (bind((Handle_t)Handle, (const sockaddr*)&here, sizeof(here)) != 0)
++	{
++		Shut(Handle);
++		Handle = -1;
++	}
++}
++
++UdpSocket::~UdpSocket()
++{
++	if (Handle != -1)
++		Shut(Handle);
++}
++
++bool UdpSocket::Send(uint32_t address, int port, const void* data, size_t size)
++{
++	if (Handle == -1)
++		return false;
++	const sockaddr_in to = Make(address, port);
++	return sendto((Handle_t)Handle, (const char*)data, (int)size, 0, (const sockaddr*)&to, sizeof(to)) == (int)size;
++}
++
++int UdpSocket::Receive(uint32_t& address, int& port, void* data, size_t size, int wait)
++{
++	if (Handle == -1 || !Wait(Handle, wait, false))
++		return -1;
++	sockaddr_in from = Make(0, 0);
++	Length length = sizeof(from);
++	const int got = (int)recvfrom((Handle_t)Handle, (char*)data, (int)size, 0, (sockaddr*)&from, &length);
++	address = from.sin_addr.s_addr;
++	port = ntohs(from.sin_port);
++	return got;
++}
++
++TcpSocket::~TcpSocket()
++{
++	if (Handle != -1)
++		Shut(Handle);
++}
++
++bool TcpSocket::Connect(uint32_t address, int port, int wait)
++{
++	Start();
++	Handle = (intptr_t)socket(AF_INET, SOCK_STREAM, 0);
++	if (Handle == -1)
++		return false;
++	DoNotWait(Handle);
++	const sockaddr_in to = Make(address, port);
++	if (connect((Handle_t)Handle, (const sockaddr*)&to, sizeof(to)) == 0)
++		return true;
++	if (!StillConnecting() || !Wait(Handle, wait, true))
++		return false;
++	int error = 0;
++	Length length = sizeof(error);
++	return getsockopt((Handle_t)Handle, SOL_SOCKET, SO_ERROR, (char*)&error, &length) == 0 && error == 0;
++}
++
++bool TcpSocket::Send(const std::string& text)
++{
++	return Handle != -1 && send((Handle_t)Handle, text.data(), (int)text.size(), 0) == (int)text.size();
++}
++
++std::string TcpSocket::Receive(int wait)
++{
++	if (Handle == -1 || Closed || !Wait(Handle, wait, false))
++		return {};
++	char data[4096];
++	const int got = (int)recv((Handle_t)Handle, data, sizeof(data), 0);
++	if (got <= 0)
++	{
++		Closed = true;
++		return {};
++	}
++	return std::string(data, got);
++}
++
++uint32_t Net::Find(const std::string& host)
++{
++	Start();
++	addrinfo want, * found = nullptr;
++	std::memset(&want, 0, sizeof(want));
++	want.ai_family = AF_INET;
++	if (getaddrinfo(host.c_str(), nullptr, &want, &found) != 0 || !found)
++		return 0;
++	const uint32_t address = ((const sockaddr_in*)found->ai_addr)->sin_addr.s_addr;
++	freeaddrinfo(found);
++	return address;
++}
++
++std::string Net::Text(uint32_t address)
++{
++	uint8_t part[4];
++	std::memcpy(part, &address, 4);
++	return std::to_string(part[0]) + "." + std::to_string(part[1]) + "." + std::to_string(part[2]) + "." + std::to_string(part[3]);
++}
+diff --git a/src/SurrealEngine/SurrealEngine/Net/Sockets.h b/src/SurrealEngine/SurrealEngine/Net/Sockets.h
+new file mode 100644
+index 0000000..efa220a
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/Net/Sockets.h
+@@ -0,0 +1,43 @@
++#pragma once
++
++#include <cstdint>
++#include <string>
++
++// The little of the system's networking that the game needs, the same on every system.
++class UdpSocket
++{
++public:
++	UdpSocket();
++	~UdpSocket();
++	UdpSocket(const UdpSocket&) = delete;
++	UdpSocket& operator=(const UdpSocket&) = delete;
++
++	bool Ready() const { return Handle != -1; }
++	bool Send(uint32_t address, int port, const void* data, size_t size);
++	// Waits up to so many milliseconds. Returns the size, or -1 when nothing came.
++	int Receive(uint32_t& address, int& port, void* data, size_t size, int wait);
++
++private:
++	intptr_t Handle = -1;
++};
++
++class TcpSocket
++{
++public:
++	~TcpSocket();
++	bool Connect(uint32_t address, int port, int wait);
++	bool Send(const std::string& text);
++	// What came within the time, "" when nothing did. Closed tells whether the other end hung up.
++	std::string Receive(int wait);
++	bool Closed = false;
++
++private:
++	intptr_t Handle = -1;
++};
++
++namespace Net
++{
++	// The address in the order of the network, 0 when there is none by that name
++	uint32_t Find(const std::string& host);
++	std::string Text(uint32_t address);
++}
 diff --git a/src/SurrealEngine/SurrealEngine/ObjectTravelInfo.cpp b/src/SurrealEngine/SurrealEngine/ObjectTravelInfo.cpp
 index 1559ad6..0b74622 100644
 --- a/src/SurrealEngine/SurrealEngine/ObjectTravelInfo.cpp
@@ -11514,7 +12222,7 @@ index 48026a4..aec1b67 100644
  
  		Acceleration() = normalize(delta) * AccelRate();
 diff --git a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.cpp b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.cpp
-index 1a3bcbb..9745624 100644
+index 1a3bcbb..053e955 100644
 --- a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor.cpp
 @@ -1,11 +1,16 @@
@@ -11596,7 +12304,7 @@ index 1a3bcbb..9745624 100644
  
  UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std::optional<NameString> SpawnTag, std::optional<vec3> SpawnLocation, std::optional<Rotator> SpawnRotation)
  {
-@@ -23,7 +83,17 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
+@@ -23,8 +83,21 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
  		return nullptr;
  	}
  
@@ -11612,9 +12320,13 @@ index 1a3bcbb..9745624 100644
 +	if (!std::isfinite(location.x) || !std::isfinite(location.y) || !std::isfinite(location.z))
 +		location = Location();
  	Rotator rotation = SpawnRotation ? *SpawnRotation : Rotation();
++	// Guns of mods that do not ask the player which way to shoot
++	if (Frame::AimShot && spawningWeapon && SpawnRotation && spawningWeapon->Owner() && IsChildOfClass(SpawnClass, "Projectile"))
++		rotation = Frame::AimShot(spawningWeapon->Owner(), location, rotation);
  
  	float radius = SpawnClass->GetDefaultObject<UActor>()->CollisionRadius();
-@@ -33,7 +103,17 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
+ 	float height = SpawnClass->GetDefaultObject<UActor>()->CollisionHeight();
+@@ -33,7 +106,17 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
  	if (bCollideWorld || bCollideWhenPlacing)
  	{
  		auto result = CheckLocation(location, radius, height, bCollideWorld || bCollideWhenPlacing);
@@ -11633,7 +12345,7 @@ index 1a3bcbb..9745624 100644
  		{
  			LogMessage("Could not find usable location when trying to spawn: " + SpawnClass->Name.ToString());
  			return nullptr;
-@@ -52,10 +132,12 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
+@@ -52,10 +135,12 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
  	actor->Level() = Level();
  	actor->Tag() = (SpawnTag && !SpawnTag->IsNone()) ? *SpawnTag : SpawnClass->Name;
  	actor->bTicked() = bTicked(); // To do: should it tick in the same world tick it was spawned in or wait until the next one?
@@ -11647,7 +12359,7 @@ index 1a3bcbb..9745624 100644
  	actor->Rotation() = rotation;
  	actor->Region().Zone = actor->Level();
  	actor->Index = (int)XLevel()->Actors.size();
-@@ -63,11 +145,14 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
+@@ -63,11 +148,14 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
  	XLevel()->Collision.AddToCollision(actor);
  
  	actor->SetOwner(SpawnOwner.has_value() && SpawnOwner.value() ? *SpawnOwner : nullptr);
@@ -11663,7 +12375,7 @@ index 1a3bcbb..9745624 100644
  		CallEvent(actor, EventName::BeginPlay);
  
  		if (actor->bDeleteMe())
-@@ -86,6 +171,10 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
+@@ -86,6 +174,10 @@ UActor* UActor::Spawn(UClass* SpawnClass, std::optional<UActor*> SpawnOwner, std
  			CallEvent(actor, "PostPostBeginPlay");
  
  		actor->InitBase();
@@ -11674,7 +12386,7 @@ index 1a3bcbb..9745624 100644
  
  		if (engine->LaunchInfo.ue1Version >= 400)
  		{
-@@ -122,6 +211,9 @@ bool UActor::Destroy()
+@@ -122,6 +214,9 @@ bool UActor::Destroy()
  
  	bDeleteMe() = true;
  
@@ -11684,7 +12396,7 @@ index 1a3bcbb..9745624 100644
  	//GotoState({}, {}); // What should happen to function calls after Destroy() has been called? Razor2 calls SetRoll afterwards!
  	SetBase(nullptr, true);
  
-@@ -134,6 +226,9 @@ bool UActor::Destroy()
+@@ -134,6 +229,9 @@ bool UActor::Destroy()
  
  	CallEvent(this, EventName::Destroyed);
  
@@ -11694,7 +12406,7 @@ index 1a3bcbb..9745624 100644
  	if (engine->LaunchInfo.IsUnrealTournament_469())
  	{
  		for (const auto actor : Touching_UT469())
-@@ -222,6 +317,62 @@ void UActor::Tick(float elapsed)
+@@ -222,6 +320,62 @@ void UActor::Tick(float elapsed)
  			CallEvent(this, EventName::Timer);
  		}
  	}
@@ -15555,7 +16267,7 @@ index 0000000..8a0dfb1
 +	static void Change(UActor* emitter, float speed, float scale);
 +};
 diff --git a/src/SurrealEngine/SurrealEngine/Render/RenderCanvas.cpp b/src/SurrealEngine/SurrealEngine/Render/RenderCanvas.cpp
-index dc1a719..6bf6701 100644
+index dc1a719..15dfea7 100644
 --- a/src/SurrealEngine/SurrealEngine/Render/RenderCanvas.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Render/RenderCanvas.cpp
 @@ -1,6 +1,9 @@
@@ -15602,6 +16314,61 @@ index dc1a719..6bf6701 100644
  	engine->DrawConsoleMenuOverlay(*this);
  	engine->DrawLoadingOverlay(*this);
  #endif
+@@ -213,7 +226,53 @@ void RenderSubsystem::DrawTile(UTexture* Tex, float x, float y, float XL, float
+ 	if (Tex->bMasked())
+ 		flags |= PF_Masked;
+ 
+-	Device->DrawTile(texinfo, x * Canvas.uiscale, y * Canvas.uiscale, XL * Canvas.uiscale, YL * Canvas.uiscale, U, V, UL, VL, Z, color, fog, flags);
++	float left = x * Canvas.uiscale, top = y * Canvas.uiscale, width = XL * Canvas.uiscale, height = YL * Canvas.uiscale;
++#if defined(SURREAL_CONSOLE)
++	CenterCrosshair(Tex, left, top, width, height);
++#endif
++	Device->DrawTile(texinfo, left, top, width, height, U, V, UL, VL, Z, color, fog, flags);
++}
++
++// The HUD counts in whole units of its own and takes the picture's middle for that of the cross in it.
++// Both are a little off, which on a television adds up to some pixels up and to the left.
++void RenderSubsystem::CenterCrosshair(UTexture* texture, float& left, float& top, float& width, float& height)
++{
++	const float middleX = engine->viewport->ViewportWidth() * 0.5f, middleY = engine->viewport->ViewportHeight() * 0.5f, close = 5.0f * Canvas.uiscale;
++	if (texture->USize() > 64 || std::abs(left + width * 0.5f - middleX) > close || std::abs(top + height * 0.5f - middleY) > close)
++		return;
++	const std::string name = texture->Name.ToString();
++	if (name.size() < 9 || (name.compare(0, 9, "Crosshair") != 0 && name.compare(0, 9, "CrossHair") != 0) || texture->UsedMipmaps.empty())
++		return;
++
++	static std::map<UTexture*, vec2> middles;
++	auto it = middles.find(texture);
++	if (it == middles.end())
++	{
++		// The middle of what is drawn in it, colour 0 being empty
++		const auto& mip = texture->UsedMipmaps[0];
++		int from[2] = { 9999, 9999 }, to[2] = { -1, -1 };
++		if (texture->UsedFormat == TextureFormat::P8 && (int)mip.Data.size() >= mip.Width * mip.Height)
++		{
++			for (int y = 0; y < mip.Height; y++)
++			{
++				for (int x = 0; x < mip.Width; x++)
++				{
++					if (mip.Data[(size_t)y * mip.Width + x] == 0)
++						continue;
++					from[0] = std::min(from[0], x); to[0] = std::max(to[0], x);
++					from[1] = std::min(from[1], y); to[1] = std::max(to[1], y);
++				}
++			}
++		}
++		const vec2 middle = to[0] < 0 ? vec2(0.5f, 0.5f) : vec2((from[0] + to[0] + 1) * 0.5f / mip.Width, (from[1] + to[1] + 1) * 0.5f / mip.Height);
++		it = middles.emplace(texture, middle).first;
++	}
++	// Whole pixels for every dot keep the arms the same length
++	const float dot = std::max(1.0f, std::floor(width / texture->USize() + 0.5f));
++	width = dot * texture->USize();
++	height = dot * texture->VSize();
++	left = std::floor(middleX - width * it->second.x + 0.5f);
++	top = std::floor(middleY - height * it->second.y + 0.5f);
+ }
+ 
+ void RenderSubsystem::DrawTileClipped(UTexture* Tex, float orgX, float orgY, float curX, float curY, float XL, float YL, float U, float V, float UL, float VL, float Z, vec4 color, vec4 fog, uint32_t flags, float clipX, float clipY)
 diff --git a/src/SurrealEngine/SurrealEngine/Render/RenderScene.cpp b/src/SurrealEngine/SurrealEngine/Render/RenderScene.cpp
 index 7e96ed9..22f4d69 100644
 --- a/src/SurrealEngine/SurrealEngine/Render/RenderScene.cpp
@@ -15728,10 +16495,10 @@ index 3826969..921b508 100644
 +	});
  }
 diff --git a/src/SurrealEngine/SurrealEngine/Render/RenderSubsystem.h b/src/SurrealEngine/SurrealEngine/Render/RenderSubsystem.h
-index d98b2d2..fb706cb 100644
+index d98b2d2..e3d56ca 100644
 --- a/src/SurrealEngine/SurrealEngine/Render/RenderSubsystem.h
 +++ b/src/SurrealEngine/SurrealEngine/Render/RenderSubsystem.h
-@@ -27,6 +27,7 @@ public:
+@@ -27,10 +27,12 @@ public:
  
  	void DrawGame(float levelTimeElapsed);
  	void OnMapLoaded();
@@ -15739,6 +16506,11 @@ index d98b2d2..fb706cb 100644
  
  	void DrawActor(UActor* actor, bool WireFrame, bool ClearZ);
  	void DrawClippedActor(UActor* actor, bool WireFrame, int X, int Y, int XB, int YB, bool ClearZ);
+ 	void DrawTile(UTexture* Tex, float x, float y, float XL, float YL, float U, float V, float UL, float VL, float Z, vec4 color, vec4 fog, uint32_t flags);
++	void CenterCrosshair(UTexture* texture, float& left, float& top, float& width, float& height);
+ 	void DrawTileClipped(UTexture* Tex, float orgX, float orgY, float curX, float curY, float XL, float YL, float U, float V, float UL, float VL, float Z, vec4 color, vec4 fog, uint32_t flags, float clipX, float clipY);
+ 	void DrawText(UFont* font, vec4 color, float orgX, float orgY, float& curX, float& curY, float& curXL, float& curYL, bool newlineAtEnd, const std::string& text, uint32_t polyflags, bool center, float spaceX = 0.0f, float spaceY = 0.0f, float clipX = 100000.0f, float clipY = 100000.0f, bool noDraw = false);
+ 	void DrawTextClipped(UFont* font, vec4 color, float orgX, float orgY, float curX, float curY, const std::string& text, uint32_t polyflags, bool checkHotKey, float clipX, float clipY, bool center);
 diff --git a/src/SurrealEngine/SurrealEngine/Render/VisibleActor.cpp b/src/SurrealEngine/SurrealEngine/Render/VisibleActor.cpp
 index 1a3323e..ea4f559 100644
 --- a/src/SurrealEngine/SurrealEngine/Render/VisibleActor.cpp
@@ -19751,22 +20523,26 @@ index 06849f9..f9112e6 100644
  void VulkanRenderDevice::PrecacheTexture(TextureInfo& Info, uint32_t PolyFlags)
 diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/AimHelper.cpp b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/AimHelper.cpp
 new file mode 100644
-index 0000000..8504300
+index 0000000..a7e50de
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/AimHelper.cpp
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,145 @@
 +
 +#include "Precomp.h"
 +#include "AimHelper.h"
 +#include "Engine.h"
++#include "Collision/TopLevel/CollisionSystem.h"
++#include "Packages/Engine/Resources/Level/ULevel.h"
 +#include "UI/ConsoleOverlay/EnemyBars.h"
 +#include "Packages/Engine/Actors/Info/ULevelInfo.h"
 +#include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
++#include "Packages/Engine/UViewport.h"
 +#include <algorithm>
 +#include <cmath>
 +
 +int AimHelper::Curve = AimHelper::Smooth;
 +int AimHelper::Help = AimHelper::Light;
++bool AimHelper::TrueShots = true;
 +
 +namespace
 +{
@@ -19869,14 +20645,45 @@ index 0000000..8504300
 +	}
 +	Followed = aim.pawn;
 +}
++
++Rotator AimHelper::Shot(UObject* shooter, const vec3& start, const Rotator& wanted)
++{
++	UPlayerPawn* player = engine->viewport ? engine->viewport->Actor() : nullptr;
++	if (!TrueShots || !player || shooter != player || !engine->Level || player->Health() <= 0)
++		return wanted;
++	// Anything but straight ahead was aimed by the game itself, or has been here before.
++	const Rotator view = player->ViewRotation();
++	if (((wanted.Yaw - view.Yaw) & 0xffff) != 0 || ((wanted.Pitch - view.Pitch) & 0xffff) != 0)
++		return wanted;
++	const vec3 eye = player->Location() + vec3(0.0f, 0.0f, player->EyeHeight()) + player->WalkBob(), ahead = Coords::Rotation(view).XAxis;
++	const vec3 out = start - eye;
++	if (dot(out, out) > 120.0f * 120.0f)
++		return wanted;		// not from a gun in the hand
++
++	TraceFlags flags;
++	flags.world = flags.movers = flags.pawns = flags.others = flags.onlyProjectiles = true;
++	const float range = 12000.0f;
++	const CollisionHit hit = engine->Level->Collision.TraceFirstHit(eye, eye + ahead * range, player, vec3(0.0f), flags);
++	// Right in front of a wall the gun would have to point sideways, so it is a little further away.
++	const float distance = std::max(range * std::clamp(hit.Fraction, 0.0f, 1.0f), dot(out, ahead) + 110.0f);
++	const vec3 way = eye + ahead * distance - start;
++	Rotator to = wanted;
++	to.Yaw = (int)std::lround(std::atan2(way.y, way.x) * 32768.0f / Pi) & 0xffff;
++	to.Pitch = (int)std::lround(std::atan2(way.z, std::sqrt(way.x * way.x + way.y * way.y)) * 32768.0f / Pi) & 0xffff;
++	return to;
++}
 diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/AimHelper.h b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/AimHelper.h
 new file mode 100644
-index 0000000..f513c11
+index 0000000..28d29a7
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/AimHelper.h
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,26 @@
 +#pragma once
 +
++#include "Math/rotator.h"
++#include "Math/vec.h"
++
++class UObject;
 +class UPlayerPawn;
 +
 +// Turns the right stick into looking around: a finer middle, a faster full tilt, and a little
@@ -19890,6 +20697,11 @@ index 0000000..f513c11
 +	static int Help;
 +
 +	// x and y come in as the stick stands (-1 to 1) and go out as the speed to turn with
++	// The game fires straight ahead from the gun, which is below and beside the eyes, so shots land low
++	// and to that side. With this they go to where the crosshair is.
++	static bool TrueShots;
++	static Rotator Shot(UObject* shooter, const vec3& start, const Rotator& wanted);
++
 +	static void Look(UPlayerPawn* player, float& x, float& y, bool moving, float elapsed);
 +};
 diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/Balance.cpp b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/Balance.cpp
@@ -22305,10 +23117,10 @@ index 0000000..63d147f
 +}
 diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/MenuPage.h b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/MenuPage.h
 new file mode 100644
-index 0000000..ab56398
+index 0000000..10a9538
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/MenuPage.h
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,42 @@
 +#pragma once
 +
 +#include "UI/ConsoleMenu/ConsoleGamepad.h"
@@ -22341,6 +23153,7 @@ index 0000000..ab56398
 +	static std::unique_ptr<MenuPage> GraphicsReport();
 +	static std::unique_ptr<MenuPage> PadButtons();
 +	static std::unique_ptr<MenuPage> PlayerSetup();
++	static std::unique_ptr<MenuPage> Servers();
 +
 +protected:
 +	// The buttons that the pad only reports as held. True in the frame they go down.
@@ -24212,6 +25025,351 @@ index 0000000..d06cc75
 +std::unique_ptr<MenuPage> MenuPage::PlayerSetup()
 +{
 +	return std::make_unique<PlayerSetupPage>();
++}
+diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ServersPage.cpp b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ServersPage.cpp
+new file mode 100644
+index 0000000..d9b43e5
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ServersPage.cpp
+@@ -0,0 +1,339 @@
++#include "Precomp.h"
++#include "MenuPage.h"
++#include "HostApp.h"
++#include "Net/ServerList.h"
++#include "Engine.h"
++#include "Utils/Logger.h"
++#include <algorithm>
++#include <cctype>
++#include <fstream>
++
++namespace
++{
++	std::string Lower(std::string text)
++	{
++		for (char& c : text)
++			c = (char)std::tolower((unsigned char)c);
++		return text;
++	}
++
++	std::string File() { return engine->LaunchInfo.gameRootFolder + "/System/servers.txt"; }
++
++	std::vector<std::string> LoadOwn()
++	{
++		std::vector<std::string> own;
++		std::ifstream file(File());
++		for (std::string line; std::getline(file, line);)
++		{
++			while (!line.empty() && std::isspace((unsigned char)line.back()))
++				line.pop_back();
++			if (!line.empty() && line[0] != ';')
++				own.push_back(line);
++		}
++		return own;
++	}
++
++	void SaveOwn(const std::vector<std::string>& own)
++	{
++		std::ofstream file(File(), std::ios::trunc);
++		file << "; Servers to keep, one address on each line\n";
++		for (const std::string& where : own)
++			file << where << "\n";
++	}
++
++	bool IsCoop(const GameServer& server)
++	{
++		const std::string kind = Lower(server.Kind + " " + server.Name);
++		for (const char* word : { "coop", "co-op", "monster", "single", "nali" })
++		{
++			if (kind.find(word) != std::string::npos)
++				return true;
++		}
++		return false;
++	}
++
++	enum Tab { Coop, Playing, All, Kept, Tabs };
++	const std::vector<std::string> TabNames = { "Co-op", "With players", "All", "Kept" };
++
++	class ServersPage : public MenuPage
++	{
++	public:
++		ServersPage() : Own(LoadOwn()) { Find.Refresh(Own); }
++		~ServersPage() override { HostApp::ShowKeyboard(false); }
++
++		Next Step(const ConsoleGamepadState& pad, float elapsed) override
++		{
++			const bool again = Again(pad.UseItemHeld), keep = Keep(pad.FireHeld), before = Before(pad.PrevWeaponHeld), after = After(pad.NextWeaponHeld);
++			while (const uint32_t c = HostApp::NextCharacter())
++			{
++				if (!Typing)
++					continue;
++				if (c == 13)
++					StopTyping();
++				else if (c == 8 && !Address.empty())
++					Address.pop_back();
++				else if (c > 32 && c < 127 && Address.size() < 80)
++					Address += (char)c;
++			}
++			if (Typing)
++			{
++				if (HostApp::KeyboardUp())
++					Waited = 0;
++				else if (pad.Back || pad.Confirm || ++Waited > 90)
++					StopTyping();
++				return Next::Stay;
++			}
++			if (pad.Back)
++				return Next::Back;
++
++			Collect();
++			if (before || after)
++			{
++				Open = (Open + (before ? Tabs - 1 : 1)) % Tabs;
++				Chosen = GameServer();
++				Collect();
++			}
++			const int extra = Open == Kept ? 1 : 0, count = (int)Shown.size() + extra;
++			int index = Index();
++			if (count && (pad.Up || pad.Down))
++			{
++				index = (index + (pad.Up ? count - 1 : 1)) % count;
++				OnAdd = extra && index == 0;
++				Chosen = OnAdd ? GameServer() : Shown[index - extra];
++				Rested = 0.0f;
++			}
++			if (again)
++			{
++				Find.Refresh(Own);
++				Chosen = GameServer();
++				Rested = 0.0f;
++				return Next::Stay;
++			}
++			if (OnAdd && extra)
++			{
++				if (pad.Confirm)
++				{
++					Address.clear();
++					Waited = 0;
++					Typing = true;
++					HostApp::ShowKeyboard(true);
++				}
++				return Next::Stay;
++			}
++			if (Shown.empty())
++				return Next::Stay;
++			const GameServer& server = Shown[index - extra];
++			// Resting on one for a moment asks it who is playing
++			Rested += elapsed;
++			if ((Rested > 0.35f && !server.Detailed) || pad.Confirm)
++			{
++				Rested = 0.0f;
++				Find.AskDetails(server);
++			}
++			if (keep)
++			{
++				const auto it = std::find_if(Own.begin(), Own.end(), [&](const std::string& where) { return IsAt(where, server); });
++				if (it != Own.end())
++					Own.erase(it);
++				else
++					Own.push_back(server.Where());
++				SaveOwn(Own);
++			}
++			return Next::Stay;
++		}
++
++		void Draw(MenuPainter& paint, RenderSubsystem&) override
++		{
++			Collect();
++			const float w = 1180.0f, left = paint.Width() * 0.5f - w * 0.5f, top = 50.0f, bottom = 720.0f - StatusHeight - 12.0f, rowHeight = 28.0f;
++			paint.Frame(left, top, w, bottom - top, "Online Servers");
++			const float tabTop = top + MenuPainter::TitleHeight + 10.0f, boxTop = tabTop + 36.0f;
++			MenuTabs(paint, TabNames, Open, left + 16.0f, left + w * 0.66f, tabTop, 30.0f);
++			const float listLeft = left + 16.0f, listWidth = w * 0.68f, boxHeight = bottom - 14.0f - boxTop;
++			paint.Inset(listLeft, boxTop, listWidth, boxHeight, true);
++
++			const float mapLeft = listLeft + listWidth * 0.50f, playersRight = listLeft + listWidth * 0.90f, pingRight = listLeft + listWidth - 22.0f;
++			paint.Text("Server", listLeft + 18.0f, boxTop + 7.0f, 15.0f, MenuDim);
++			paint.Text("Level", mapLeft, boxTop + 7.0f, 15.0f, MenuDim);
++			paint.TextRight("Players", playersRight, boxTop + 7.0f, 15.0f, MenuDim);
++			paint.TextRight("Ping", pingRight, boxTop + 7.0f, 15.0f, MenuDim);
++
++			const float rowsTop = boxTop + 30.0f, rowsHeight = boxHeight - 36.0f;
++			const int extra = Open == Kept ? 1 : 0, count = (int)Shown.size() + extra, rows = std::max(1, (int)(rowsHeight / rowHeight)), index = Index();
++			First = MenuScroll(First, index, count, rows);
++			for (int i = First; i < std::min(count, First + rows); i++)
++			{
++				const float y = rowsTop + (i - First) * rowHeight;
++				const bool selected = i == index;
++				if (selected)
++					MenuRowBox(paint, listLeft + 6.0f, y, listWidth - 18.0f, rowHeight - 1.0f);
++				if (extra && i == 0)
++				{
++					paint.Text(Typing ? "Address: " + Address + "_" : "Add a server by its address", listLeft + 18.0f, y + 4.0f, 17.0f, selected ? MenuWhite : MenuGold);
++					continue;
++				}
++				const GameServer& server = Shown[i - extra];
++				const vec4 color = selected ? MenuWhite : !server.Answered ? MenuDim : server.Players ? MenuGold : MenuGrey;
++				paint.Text(paint.Fit(server.Name, 17.0f, mapLeft - listLeft - 34.0f), listLeft + 18.0f, y + 4.0f, 17.0f, color);
++				if (!server.Answered)
++				{
++					paint.TextRight(Find.Busy() ? "asking" : "no answer", pingRight, y + 5.0f, 15.0f, MenuDim);
++					continue;
++				}
++				const std::string players = std::to_string(server.Players) + "/" + std::to_string(server.Places);
++				paint.Text(paint.Fit(server.Map, 17.0f, playersRight - mapLeft - 70.0f), mapLeft, y + 4.0f, 17.0f, color);
++				paint.TextRight(players, playersRight, y + 4.0f, 17.0f, color);
++				paint.TextRight(std::to_string(server.Ping), pingRight, y + 4.0f, 17.0f, color);
++			}
++			MenuScrollBar(paint, listLeft + listWidth - 11.0f, rowsTop, rowsHeight, First, count, rows);
++			if (Shown.empty() && !extra)
++			{
++				const std::string trouble = Find.Trouble();
++				const std::string text = !trouble.empty() && !Heard ? trouble : Find.Busy() ? "Looking for servers..." : Open == Playing ? "Nobody is playing anywhere right now." : "No server answered.";
++				float y = rowsTop + 20.0f;
++				for (const std::string& line : paint.Wrap(text, 19.0f, listWidth - 60.0f))
++				{
++					paint.Text(line, listLeft + 24.0f, y, 19.0f, MenuGrey);
++					y += 26.0f;
++				}
++			}
++
++			const float infoLeft = listLeft + listWidth + 18.0f, infoWidth = left + w - 18.0f - infoLeft;
++			float y = tabTop + 4.0f;
++			const auto write = [&](const std::string& text, float size, float gap)
++			{
++				for (const std::string& line : paint.Wrap(text, size, infoWidth))
++				{
++					if (y > bottom - 34.0f)
++						return;
++					paint.Text(line, infoLeft, y, size, MenuInk, false);
++					y += size * 1.35f;
++				}
++				y += gap;
++			};
++			const bool known = !Shown.empty() && !(extra && index == 0);
++			if (known)
++			{
++				const GameServer& server = Shown[index - extra];
++				paint.Bold(true);
++				write(server.Name, 19.0f, 4.0f);
++				paint.Bold(false);
++				write(server.Where(), 15.0f, 8.0f);
++				if (server.Answered)
++				{
++					write((server.Kind.empty() ? std::string("Unknown game") : server.Kind) + (server.Password ? ", needs a password" : ""), 17.0f, 2.0f);
++					std::string version = "Unreal " + server.Version;
++					if (!server.OldestVersion.empty() && server.OldestVersion != server.Version)
++						version += ", lets in " + server.OldestVersion + " and later";
++					write(version, 16.0f, 10.0f);
++					std::vector<GameServer::Player> who = server.Who;
++					who.erase(std::remove_if(who.begin(), who.end(), [](const GameServer::Player& one) { return one.Name.empty(); }), who.end());
++					std::sort(who.begin(), who.end(), [](const GameServer::Player& a, const GameServer::Player& b) { return a.Frags > b.Frags; });
++					paint.Bold(true);
++					write(who.empty() ? server.Players ? "Asking who plays..." : "Nobody there" : "Playing now", 17.0f, 2.0f);
++					paint.Bold(false);
++					for (const GameServer::Player& one : who)
++					{
++						if (y > bottom - 34.0f)
++							break;
++						paint.Text(paint.Fit(one.Name, 16.0f, infoWidth - 60.0f), infoLeft, y, 16.0f, MenuInk, false);
++						paint.TextRight(std::to_string(one.Frags), infoLeft + infoWidth, y, 16.0f, MenuInk, false);
++						y += 21.0f;
++					}
++				}
++				else
++				{
++					write(Find.Busy() ? "Asking..." : "It does not answer. It may be off, or the address may have changed.", 17.0f, 0.0f);
++				}
++			}
++			else if (extra)
++			{
++				write("Servers you want to find again. Press X on any server to keep it here, or type an address such as 81.12.4.7:7777.", 17.0f, 0.0f);
++			}
++
++			const int answered = Heard;
++			Help = Typing ? "Type the address and press Enter." : Find.Busy() ? "Asking servers... " + std::to_string(answered) + " answered so far." : std::to_string(answered) + " servers answered. Joining them comes in a later version.";
++			Hints = { { "LB RB", "List" } };
++			if (extra && index == 0)
++				Hints.push_back({ "A", "Type address" });
++			else if (known)
++			{
++				Hints.push_back({ "A", "Ask again" });
++				const GameServer& server = Shown[index - extra];
++				Hints.push_back({ "X", std::any_of(Own.begin(), Own.end(), [&](const std::string& where) { return IsAt(where, server); }) ? "Forget" : "Keep" });
++			}
++			Hints.push_back({ "Y", "New search" });
++			Hints.push_back({ "B", "Back" });
++		}
++
++	private:
++		// The address as typed, or as numbers. The name the player gave is only known by the entry itself.
++		static bool IsAt(const std::string& where, const GameServer& server)
++		{
++			if (!server.Own && !server.Answered)
++				return false;
++			return where == server.Where() || (server.Own && server.Asked == where) || where + ":7777" == server.Where();
++		}
++
++		void Collect()
++		{
++			Shown.clear();
++			Heard = 0;
++			for (const GameServer& server : Find.Servers())
++			{
++				Heard += server.Answered ? 1 : 0;
++				const bool kept = std::any_of(Own.begin(), Own.end(), [&](const std::string& where) { return IsAt(where, server); });
++				if (Open == Kept ? !kept : !server.Answered || (Open == Coop && !IsCoop(server)) || (Open == Playing && !server.Players))
++					continue;
++				Shown.push_back(server);
++			}
++			std::stable_sort(Shown.begin(), Shown.end(), [](const GameServer& a, const GameServer& b)
++			{
++				if (a.Answered != b.Answered) return a.Answered;
++				if ((a.Players > 0) != (b.Players > 0)) return a.Players > 0;
++				if (a.Players != b.Players) return a.Players > b.Players;
++				return a.Ping < b.Ping;
++			});
++		}
++
++		// The list moves while answers come in. What was chosen stays chosen.
++		int Index()
++		{
++			const int extra = Open == Kept ? 1 : 0;
++			if (extra && OnAdd)
++				return 0;
++			for (int i = 0; i < (int)Shown.size(); i++)
++			{
++				if (Shown[i].SameAs(Chosen))
++					return i + extra;
++			}
++			return Shown.empty() ? 0 : extra;
++		}
++
++		void StopTyping()
++		{
++			Typing = false;
++			HostApp::ShowKeyboard(false);
++			if (Address.empty() || std::find(Own.begin(), Own.end(), Address) != Own.end())
++				return;
++			Own.push_back(Address);
++			SaveOwn(Own);
++			Find.Refresh(Own);
++		}
++
++		ServerList Find;
++		std::vector<std::string> Own;
++		std::vector<GameServer> Shown;
++		GameServer Chosen;
++		std::string Address;
++		int Open = Coop, First = 0, Waited = 0, Heard = 0;
++		float Rested = 0.0f;
++		bool OnAdd = false, Typing = false;
++		Press Again, Keep, Before, After;
++	};
++}
++
++std::unique_ptr<MenuPage> MenuPage::Servers()
++{
++	return std::make_unique<ServersPage>();
 +}
 diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ThirdPerson.cpp b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ThirdPerson.cpp
 new file mode 100644
@@ -27859,7 +29017,7 @@ index bf083e6..66b7b80 100644
 +	virtual void Expr(NewInstructionExpression* expr) = 0;
  };
 diff --git a/src/SurrealEngine/SurrealEngine/VM/Frame.cpp b/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
-index a5fac40..99dd7d4 100644
+index a5fac40..929088a 100644
 --- a/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
 +++ b/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
 @@ -1,5 +1,8 @@
@@ -27871,7 +29029,7 @@ index a5fac40..99dd7d4 100644
  #include "Frame.h"
  #include "Bytecode.h"
  #include "ExpressionEvaluator.h"
-@@ -10,13 +13,32 @@
+@@ -10,13 +13,33 @@
  #include "Engine.h"
  #include "Package/PackageManager.h"
  #include "Utils/AlignedAlloc.h"
@@ -27889,6 +29047,7 @@ index a5fac40..99dd7d4 100644
 +NameString Frame::WatchedCall;
 +void (*Frame::Watcher)(UObject* instance, const ArrayView<ExpressionValue>& args) = nullptr;
 +float (*Frame::DamageScale)(UObject* victim, UObject* instigator) = nullptr;
++Rotator (*Frame::AimShot)(UObject* shooter, const vec3& start, const Rotator& wanted) = nullptr;
 +
 +void Frame::GiveUp()
 +{
@@ -27904,7 +29063,7 @@ index a5fac40..99dd7d4 100644
  FrameRunState Frame::RunState = FrameRunState::Running;
  Frame* Frame::StepFrame = nullptr;
  Expression* Frame::StepExpression = nullptr;
-@@ -39,10 +61,11 @@ void Frame::SetState(UStruct* func)
+@@ -39,10 +62,11 @@ void Frame::SetState(UStruct* func)
  {
  	DeinitVariables();
  	Func = func;
@@ -27917,7 +29076,7 @@ index a5fac40..99dd7d4 100644
  static Array<size_t> VariableStackAllocations;
  static size_t VariableStackOffset = 0;
  static char VariableStack[VM_VARIABLE_STACK_CAPACITY];
-@@ -75,6 +98,8 @@ void Frame::InitVariables()
+@@ -75,6 +99,8 @@ void Frame::InitVariables()
  			Variables = AlignedAlloc(Func->StructAlignment, Func->StructSize);
  		else
  			Variables = VMVariableStackAlloc(Func->StructAlignment, Func->StructSize);
@@ -27926,7 +29085,7 @@ index a5fac40..99dd7d4 100644
  
  		if (!Func->IsNativeFunc)
  		{
-@@ -309,6 +334,13 @@ std::string Frame::GetCallstack()
+@@ -309,6 +335,13 @@ std::string Frame::GetCallstack()
  
  ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<ExpressionValue>& args)
  {
@@ -27940,7 +29099,7 @@ index a5fac40..99dd7d4 100644
  	if (!instance)
  	{
  		LogMessage("Accessed None when calling " + func->Name.ToString());
-@@ -317,6 +349,31 @@ ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<
+@@ -317,6 +350,31 @@ ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<
  	}
  
  	TraceCall(func, instance, args);
@@ -27972,7 +29131,7 @@ index a5fac40..99dd7d4 100644
  
  	if (!instance->IsEventEnabled(func->Name))
  	{
-@@ -345,7 +402,8 @@ ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<
+@@ -345,7 +403,8 @@ ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<
  				else
  				{
  					// Trailing optional args may be missing.
@@ -27982,7 +29141,7 @@ index a5fac40..99dd7d4 100644
  				}
  
  				argindex++;
-@@ -353,7 +411,9 @@ ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<
+@@ -353,11 +412,20 @@ ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<
  		}
  
  		// Run the function
@@ -27993,7 +29152,18 @@ index a5fac40..99dd7d4 100644
  
  		// Load the result from the frame local result variable
  		result.Load();
-@@ -371,7 +431,8 @@ ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<
+ 
++		if (AimShot && result.GetType() == ExpressionValueType::ValueRotator && args.size() >= 2 && args[1].GetType() != ExpressionValueType::Nothing)
++		{
++			static const NameString adjustAim("AdjustAim"), adjustToss("AdjustToss");
++			if (func->Name == adjustAim || func->Name == adjustToss)
++				result = ExpressionValue::RotatorValue(AimShot(instance, args[1].ToVector(), result.ToRotator()));
++		}
++
+ 		// Copy out params from frame local variables
+ 		argindex = 0;
+ 		for (UProperty* prop : func->Properties)
+@@ -371,7 +439,8 @@ ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<
  
  			if (AllFlags(prop->PropFlags, PropertyFlags::ReturnParm) && result.GetType() == ExpressionValueType::Nothing)
  			{
@@ -28003,7 +29173,7 @@ index a5fac40..99dd7d4 100644
  			}
  
  			if (AllFlags(prop->PropFlags, PropertyFlags::Parm))
-@@ -389,52 +450,108 @@ ExpressionValue Frame::CallNative(UFunction* func, UObject* instance, const Arra
+@@ -389,52 +458,108 @@ ExpressionValue Frame::CallNative(UFunction* func, UObject* instance, const Arra
  
  	auto frameArgs = (ExpressionValue*)frame.Variables;
  	int argindex = 0;
@@ -28122,7 +29292,7 @@ index a5fac40..99dd7d4 100644
  	}
  
  	ExpressionValue result = ExpressionValue::NothingValue();
-@@ -495,6 +612,8 @@ ExpressionEvalResult Frame::Run()
+@@ -495,6 +620,8 @@ ExpressionEvalResult Frame::Run()
  		return {};
  
  	ActiveCallStackFrame activeFrame(this);
@@ -28131,7 +29301,7 @@ index a5fac40..99dd7d4 100644
  
  	if (!Func->Code->Statements.empty())
  		StepExpression = Func->Code->Statements[StatementIndex];
-@@ -517,7 +636,11 @@ ExpressionEvalResult Frame::Run()
+@@ -517,7 +644,11 @@ ExpressionEvalResult Frame::Run()
  	while (true)
  	{
  		if (StatementIndex >= Func->Code->Statements.size())
@@ -28144,7 +29314,7 @@ index a5fac40..99dd7d4 100644
  
  		// Note: GotoState may change StatementIndex (jump to a different location) so we have to increment the index before executing the statement
  		size_t curStatementIndex = StatementIndex;
-@@ -582,8 +705,25 @@ ExpressionEvalResult Frame::Run()
+@@ -582,8 +713,25 @@ ExpressionEvalResult Frame::Run()
  
  		Expression* statement = Func->Code->Statements[curStatementIndex];
  		//ExpressionEvalResult result = ExpressionEvaluator::Eval(statement, Object, Object, Variables);
@@ -28172,7 +29342,7 @@ index a5fac40..99dd7d4 100644
  			return result;
  		switch (result.Result)
  		{
-@@ -658,7 +798,10 @@ ExpressionEvalResult Frame::Run()
+@@ -658,7 +806,10 @@ ExpressionEvalResult Frame::Run()
  			return result;
  		case StatementResult::Iterator:
  			if (!result.Iter)
@@ -28184,7 +29354,7 @@ index a5fac40..99dd7d4 100644
  			Iterators.push_back(std::move(result.Iter));
  			Iterators.back()->StartStatementIndex = curStatementIndex + 1;
  			Iterators.back()->EndStatementIndex = Func->Code->FindStatementIndex(result.JumpAddress);
-@@ -669,7 +812,10 @@ ExpressionEvalResult Frame::Run()
+@@ -669,7 +820,10 @@ ExpressionEvalResult Frame::Run()
  			break;
  		case StatementResult::IteratorNext:
  			if (Iterators.empty())
@@ -28196,7 +29366,7 @@ index a5fac40..99dd7d4 100644
  			if (Iterators.back()->Next())
  				StatementIndex = Iterators.back()->StartStatementIndex;
  			else
-@@ -677,7 +823,10 @@ ExpressionEvalResult Frame::Run()
+@@ -677,7 +831,10 @@ ExpressionEvalResult Frame::Run()
  			break;
  		case StatementResult::IteratorPop:
  			if (Iterators.empty())
@@ -28208,7 +29378,7 @@ index a5fac40..99dd7d4 100644
  			Iterators.pop_back();
  			break;
  		case StatementResult::AccessedNone:
-@@ -724,7 +873,10 @@ void Frame::ProcessSwitch(const ExpressionValue& condition)
+@@ -724,7 +881,10 @@ void Frame::ProcessSwitch(const ExpressionValue& condition)
  	}
  }
  
@@ -28220,7 +29390,7 @@ index a5fac40..99dd7d4 100644
  
  struct alignas(ExpressionValue) ExpressionValueMemory
  {
-@@ -771,6 +923,13 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
+@@ -771,6 +931,13 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
  	int enterValueEnd = vmstack.valueEnd;
  	int enterContextEnd = vmstack.contextEnd;
  
@@ -28234,7 +29404,7 @@ index a5fac40..99dd7d4 100644
  	try
  	{
  		ExpressionEvalResult result;
-@@ -1930,6 +2089,8 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
+@@ -1930,6 +2097,8 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
  				{
  					PopContext();
  					auto funcExpr = static_cast<FinalFunctionExpression*>(expr);
@@ -28243,7 +29413,7 @@ index a5fac40..99dd7d4 100644
  					ArrayView<ExpressionValue> funcArgs((ExpressionValue*)vmstack.value[vmstack.valueEnd - funcExpr->Args.size()].buffer, funcExpr->Args.size());
  
  					auto callresult = Frame::Call(funcExpr->Func, context, funcArgs);
-@@ -2070,11 +2231,52 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
+@@ -2070,11 +2239,52 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
  				}
  				break;
  
@@ -28301,10 +29471,10 @@ index a5fac40..99dd7d4 100644
  			case ExpressionType::FunctionArguments:
  				PushValue(ExpressionValue::NothingValue());
 diff --git a/src/SurrealEngine/SurrealEngine/VM/Frame.h b/src/SurrealEngine/SurrealEngine/VM/Frame.h
-index 62386fa..6641ce6 100644
+index 62386fa..48e5aa5 100644
 --- a/src/SurrealEngine/SurrealEngine/VM/Frame.h
 +++ b/src/SurrealEngine/SurrealEngine/VM/Frame.h
-@@ -60,12 +60,25 @@ public:
+@@ -60,12 +60,27 @@ public:
  	static std::string GetDisassembly(Expression* statement);
  
  	static bool AddBreakpoint(const NameString& cls, const NameString& func, const NameString& state = {}, int statementIndex = 0);
@@ -28314,6 +29484,8 @@ index 62386fa..6641ce6 100644
 +
 +	// By how much a hit counts. Asked once for every hit, however many scripts pass it on.
 +	static float (*DamageScale)(UObject* victim, UObject* instigator);
++	// Sees which way a player is about to shoot from a place, and may say a better one
++	static Rotator (*AimShot)(UObject* shooter, const vec3& start, const Rotator& wanted);
 +
  	static void AddTrace(const NameString& func, std::function<void(UFunction* func, UObject* instance, const ArrayView<ExpressionValue>& args)> callback);
  
@@ -28330,7 +29502,7 @@ index 62386fa..6641ce6 100644
  	static FrameRunState RunState;
  	static Frame* StepFrame;
  	static Expression* StepExpression;
-@@ -123,8 +136,18 @@ private:
+@@ -123,8 +138,18 @@ private:
  
  	struct ActiveCallStackFrame
  	{
@@ -30466,7 +31638,7 @@ index 0000000..d9c8da8
 +if __name__ == '__main__':
 +    sys.exit(main())
 diff --git a/uwp/AppxManifest.xml b/uwp/AppxManifest.xml
-index b128687..bed5c6f 100644
+index b128687..606bf90 100644
 --- a/uwp/AppxManifest.xml
 +++ b/uwp/AppxManifest.xml
 @@ -8,7 +8,7 @@
@@ -30474,7 +31646,7 @@ index b128687..bed5c6f 100644
        Name="Rockso85.SurrealX"
        Publisher="CN=SurrealUWPDev"
 -      Version="1.0.0.0"
-+      Version="1.0.29.0"
++      Version="1.0.30.0"
        ProcessorArchitecture="x64" />
  
    <Properties>
