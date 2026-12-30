@@ -101,7 +101,7 @@ index 372b761..847fcef 100644
  
  Level geometry is lit the way the original engine lights it. At load, the zone's ambient plus every
 diff --git a/src/SurrealEngine/CMakeLists.txt b/src/SurrealEngine/CMakeLists.txt
-index 2108c3d..8ce1f06 100644
+index 2108c3d..19c587f 100644
 --- a/src/SurrealEngine/CMakeLists.txt
 +++ b/src/SurrealEngine/CMakeLists.txt
 @@ -40,6 +40,48 @@ set(SURREALCOMMON_SOURCES
@@ -192,7 +192,7 @@ index 2108c3d..8ce1f06 100644
  	SurrealEngine/Native/NGameInfo.cpp
  	SurrealEngine/Native/NStatLogFile.h
  	SurrealEngine/Native/NWarpZoneInfo.cpp
-@@ -795,6 +848,12 @@ set(SURREALCOMMON_SOURCES
+@@ -795,6 +848,14 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Light/LightActorTree.h
  	SurrealEngine/Light/LightEffect.cpp
  	SurrealEngine/Light/LightEffect.h
@@ -201,6 +201,8 @@ index 2108c3d..8ce1f06 100644
 +	SurrealEngine/Light/FogVolume.h
 +	SurrealEngine/Light/LightBaker.h
 +	SurrealEngine/Light/DynamicShadows.cpp
++	SurrealEngine/Light/ShapeShadows.cpp
++	SurrealEngine/Light/ShapeShadows.h
 +	SurrealEngine/Light/DynamicShadows.h
  	SurrealEngine/Light/LightmapBuilder.cpp
  	SurrealEngine/Light/LightmapBuilder.h
@@ -336,7 +338,7 @@ index c643f8b..dcafc97 100644
  	std::function<void(const std::string&)> writeOutput;
  };
 diff --git a/src/SurrealEngine/SurrealEngine/Engine.cpp b/src/SurrealEngine/SurrealEngine/Engine.cpp
-index 17a4a6d..c060e2d 100644
+index 17a4a6d..d132d6c 100644
 --- a/src/SurrealEngine/SurrealEngine/Engine.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Engine.cpp
 @@ -10,9 +10,33 @@ extern "C" void SurrealStageLog(const char* msg);
@@ -381,7 +383,7 @@ index 17a4a6d..c060e2d 100644
  #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
  #include "Packages/Engine/Actors/Info/ULevelInfo.h"
  #include "Packages/Engine/Actors/Info/UGameInfo.h"
-@@ -71,11 +96,1146 @@ extern "C" void SurrealStageLog(const char* msg);
+@@ -71,11 +96,1174 @@ extern "C" void SurrealStageLog(const char* msg);
  #include "VM/ScriptCall.h"
  #include "Video/VideoPlayer.h"
  #include "Utils/Convert.h"
@@ -609,6 +611,32 @@ index 17a4a6d..c060e2d 100644
 +	}
 +	int AmmoPrice(const ShopItem& item) { return std::clamp(item.price / 8, 5, 150); }
 +
++	// The guns Unreal Nightmare puts into its levels, for sale only there. They cost enough that
++	// finding them stays worth it.
++	void FillNightmare()
++	{
++		const char* const Shelf = "Nightmare";
++		shopCategories.erase(std::remove_if(shopCategories.begin(), shopCategories.end(), [&](const ShopCategory& category) { return category.name == Shelf; }), shopCategories.end());
++		if (!engine->LevelInfo || Balance::Campaign(engine->LevelInfo->URL.Map).empty() || !HasPackage("SFUTWeapons"))
++			return;
++		static const ShopItem guns[] = {
++			{ 120, "SFUTWeapons.enforcer", "Enforcer", "The pistol of the Tournament." },
++			{ 160, "SF.redstinger", "Red Stinger", "A Stinger with 80 shards to begin with." },
++			{ 200, "SFUTWeapons.UT_BioRifleo", "GES Bio Rifle Mk2", "The Tournament version of the sludge gun." },
++			{ 240, "SFUTWeapons.SniperRifle", "Sniper Rifle", "For the ones far away." },
++			{ 260, "SF.ESMD", "ESMD", "A stronger ASMD." },
++			{ 320, "SF.razorcannon", "Razor Cannon", "A flak cannon that is loaded with razor blades." },
++			{ 340, "SFUTWeapons.UT_BioRifle", "Bio Synthetizer", "One of Nightmare's own." },
++			{ 380, "SFUTWeapons.UT_Eightball", "Stalker", "Nightmare's rocket launcher." },
++			{ 420, "SFUTWeapons.ShockRifle", "Volatile Rifle", "A shock rifle with its own kind of ammunition." },
++			{ 460, "SFUTWeapons.Minigun2", "Diffuser Minigun", "Nightmare's heavy minigun." },
++			{ 500, "SFUTWeapons.ripper", "Choker", "Rare in the levels." },
++			{ 560, "SF.BioTekGun", "BioTek Gun", "Rare in the levels." },
++			{ 620, "SFUTWeapons.dispcannon", "Dispersion Cannon", "Very rare in the levels." }
++		};
++		shopCategories.insert(shopCategories.begin(), { Shelf, std::vector<ShopItem>(std::begin(guns), std::end(guns)) });
++	}
++
 +	// What can still be made better about the guns the player carries, as a department of the shop
 +	const char* const UpgradeShelf = "Upgrades";
 +	void FillUpgrades()
@@ -675,6 +703,8 @@ index 17a4a6d..c060e2d 100644
 +	bool levelStartPending = false, levelIsFresh = false;
 +	float deathTime = 0.0f;
 +	bool deathPressed = false;
++	enum { DeathComeBack, DeathLoad, DeathAsk };
++	int afterDying = DeathComeBack;
 +	bool padWasConnected = false;
 +	bool controllerMissing = false;
 +	int consoleMenuBarIndex = 0;
@@ -1528,7 +1558,7 @@ index 17a4a6d..c060e2d 100644
  Engine::Engine(GameLaunchInfo launchinfo) : LaunchInfo(launchinfo)
  {
  	engine = this;
-@@ -200,8 +1360,8 @@ void Engine::Run()
+@@ -200,8 +1388,8 @@ void Engine::Run()
  	consoleGamepad.SetStickDeadzone(consoleMenuDeadzone);
  	consoleAutoSwitch = IniBool("SurrealConsole", "AutoSwitch", true);
  	consoleCrosshair = IniBool("SurrealConsole", "Crosshair", true);
@@ -1539,7 +1569,7 @@ index 17a4a6d..c060e2d 100644
  	consoleCrosshairStyle = atoi(packages->GetIniValue("user", "SurrealConsole", "CrosshairStyle", "0").c_str());
  	if (consoleCrosshairStyle < 0 || consoleCrosshairStyle > 5)
  		consoleCrosshairStyle = 0;
-@@ -231,6 +1391,73 @@ void Engine::Run()
+@@ -231,6 +1419,78 @@ void Engine::Run()
  	if (RenderDevice* device = window->GetRenderDevice())
  	{
  		device->PostProcess = consolePostProcess;
@@ -1548,11 +1578,14 @@ index 17a4a6d..c060e2d 100644
 +		device->SurfaceRelief = IniBool("SurrealConsole", "SurfaceDetail", true);
 +		device->Bloom = IniBool("SurrealConsole", "Glow", true);
 +		device->BetterWater = IniBool("SurrealConsole", "BetterWater", true);
++		device->ShinyFloors = IniBool("SurrealConsole", "ShinyFloors", false);
 +		device->LightShafts = IniBool("SurrealConsole", "LightShafts", true);
 +		device->BetterSky = IniBool("SurrealConsole", "BetterSky", true);
 +		device->ContactShading = IniBool("SurrealConsole", "ContactShading", true);
 +		device->SoftEdges = IniBool("SurrealConsole", "SoftSmoke", true);
 +		DynamicShadows::Enabled = IniBool("SurrealConsole", "MovingLightShadows", true);
++		ShapeShadows::Enabled = IniBool("SurrealConsole", "LampShadows", false);
++		LightSystem::RichBounce = IniBool("SurrealConsole", "BouncedLight", false);
 +		LightSystem::BakedMovers = IniBool("SurrealConsole", "MovingPartsLighting", true);
 +		UTexture::OverridesEnabled = IniBool("SurrealConsole", "HDTextures", true);
 +		LevelMarks::Enabled = IniBool("SurrealConsole", "LastingMarks", true);
@@ -1588,7 +1621,9 @@ index 17a4a6d..c060e2d 100644
 +		AimHelper::Curve = std::clamp(iniNumber("StickResponse", AimHelper::Smooth), 0, 2);
 +		AimHelper::Help = std::clamp(iniNumber("AimHelp", AimHelper::Light), 0, 2);
 +		UPawn::SmartEnemies = IniBool("SurrealConsole", "SmartEnemies", true);
-+		ComeBack::Enabled = IniBool("SurrealConsole", "ComeBack", true);
++		// Older versions knew only yes and no.
++		afterDying = std::clamp(iniNumber("AfterDying", IniBool("SurrealConsole", "ComeBack", true) ? DeathComeBack : DeathAsk), 0, 2);
++		ComeBack::Enabled = afterDying != DeathLoad;
 +		Balance::KeepDesign = IniBool("SurrealConsole", "KeepDesign", true);
 +		Elites::Amount = std::clamp(iniNumber("EliteEnemies", 0), 0, 2);
 +		Elites::MiniBosses = IniBool("SurrealConsole", "MiniBosses", false);
@@ -1613,7 +1648,7 @@ index 17a4a6d..c060e2d 100644
  
  		// Withdrawn, with nothing on the settings page to reach them: live level lighting never
  		// matched the baked look, and the screen-space gather lit 0.3 percent of a frame because a
-@@ -260,12 +1487,13 @@ void Engine::Run()
+@@ -260,12 +1520,13 @@ void Engine::Run()
  
  	STAGE("stage: loading map");
  	if (LaunchInfo.url.empty())
@@ -1632,7 +1667,7 @@ index 17a4a6d..c060e2d 100644
  
  	auto objprop = GC::Alloc<UObjectProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
  	auto vecprop = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
-@@ -286,9 +1514,14 @@ void Engine::Run()
+@@ -286,9 +1547,14 @@ void Engine::Run()
  		// Check if there is a new map to load (next level, saved game etc.): load it if that's the case
  
  		// Tick everything
@@ -1649,7 +1684,7 @@ index 17a4a6d..c060e2d 100644
  		float realTimeElapsed = CalcTimeElapsed();
  		// A stall is otherwise invisible in the log: name it so a report of "mini freezes" can
  		// be matched against the frame that caused it.
-@@ -300,6 +1533,11 @@ void Engine::Run()
+@@ -300,6 +1566,11 @@ void Engine::Run()
  		float entryLevelElapsed = EntryLevel ? realTimeElapsed * clamp(EntryLevelInfo->TimeDilation() * currentZoneTimeDilation, 0.0025f, 25.0f) : 0.0f;
  		float levelElapsed = realTimeElapsed * clamp(LevelInfo->TimeDilation() * currentZoneTimeDilation, 0.0025f, 25.0f);
  
@@ -1661,7 +1696,7 @@ index 17a4a6d..c060e2d 100644
  		TotalTime += realTimeElapsed;
  
  		if (EntryLevel && EntryLevel != Level)
-@@ -338,7 +1576,10 @@ void Engine::Run()
+@@ -338,7 +1609,10 @@ void Engine::Run()
  
  		if (EntryLevel && EntryLevel != Level)
  			EntryLevel->Tick(entryLevelElapsed, m_GamePaused);
@@ -1672,7 +1707,7 @@ index 17a4a6d..c060e2d 100644
  
  		// Pawn and HUD settings (auto switch, crosshair, FOV) can only be written once
  		// those objects exist, and they are recreated by travel and by save loads.
-@@ -363,12 +1604,18 @@ void Engine::Run()
+@@ -363,12 +1637,18 @@ void Engine::Run()
  				ExpressionValue::Variable(&CameraLocation, vecprop),
  				ExpressionValue::Variable(&CameraRotation, rotprop)
  				});
@@ -1691,7 +1726,7 @@ index 17a4a6d..c060e2d 100644
  
  		// Save the game if there is a request for it
  		if (SaveGameInfo.SaveGameSlot != DONT_SAVE_GAME)
-@@ -398,18 +1645,14 @@ void Engine::Run()
+@@ -398,18 +1678,14 @@ void Engine::Run()
  					ClientTravelInfo.TravelType = ETravelType::TRAVEL_Relative;
  					pendingInventoryTravel.clear();
  					BeginLoadingScreen(MapLabelFromURL(LevelInfo->URL.Map));
@@ -1712,7 +1747,7 @@ index 17a4a6d..c060e2d 100644
  				}
  				else
  				{
-@@ -417,9 +1660,7 @@ void Engine::Run()
+@@ -417,9 +1693,7 @@ void Engine::Run()
  					ClientTravelInfo.TravelType = ETravelType::TRAVEL_Absolute;
  					pendingInventoryTravel.clear();
  					BeginLoadingScreen(MapLabelFromURL(UnrealURL(LevelInfo->URL, LevelInfo->NextURL()).Map));
@@ -1723,7 +1758,7 @@ index 17a4a6d..c060e2d 100644
  				}
  			}
  		}
-@@ -427,9 +1668,7 @@ void Engine::Run()
+@@ -427,9 +1701,7 @@ void Engine::Run()
  		if (ClientTravelInfo.URL.HasOption("restart"))
  		{
  			BeginLoadingScreen(MapLabelFromURL(LevelInfo->URL.Map));
@@ -1734,7 +1769,7 @@ index 17a4a6d..c060e2d 100644
  		}
  
  		if (ClientTravelInfo.URL.HasOption("load"))
-@@ -453,9 +1692,7 @@ void Engine::Run()
+@@ -453,9 +1725,7 @@ void Engine::Run()
  			else
  				pendingInventoryTravel.clear();
  			BeginLoadingScreen(MapLabelFromURL(url.Map));
@@ -1745,7 +1780,7 @@ index 17a4a6d..c060e2d 100644
  		}
  
  		if (ClientTravelInfo.TravelToEntryLevel)
-@@ -812,6 +2049,11 @@ void Engine::ClientTravel(const std::string& newURL, ETravelType travelType, boo
+@@ -812,6 +2082,11 @@ void Engine::ClientTravel(const std::string& newURL, ETravelType travelType, boo
  		return;
  	}
  
@@ -1757,7 +1792,7 @@ index 17a4a6d..c060e2d 100644
  	// If the URL doesn't contain the player info, add them here.
  	// As they have to persist somehow
  	for (std::string optionKey : { "Name", "Class", "team", "skin", "Face", "Voice", "OverrideClass" })
-@@ -874,6 +2116,8 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
+@@ -874,6 +2149,8 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
  
  	if (!teleporterTag.empty())
  		url.Portal = teleporterTag;
@@ -1766,7 +1801,7 @@ index 17a4a6d..c060e2d 100644
  	for (std::string optionKey : { "Name", "Class", "team", "skin", "Face", "Voice", "OverrideClass" })
  	{
  		url.Options.push_back(optionKey + "=" + packages->GetIniValue("user", "DefaultPlayer", optionKey));
-@@ -881,6 +2125,36 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
+@@ -881,6 +2158,36 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
  	return url;
  }
  
@@ -1803,7 +1838,7 @@ index 17a4a6d..c060e2d 100644
  void Engine::LoadEntryMap()
  {
  	// The entry map is the map you see in the game when no other map is playing. For example when disconnected from a server. It is always loaded and running.
-@@ -899,6 +2173,11 @@ void Engine::LoadEntryMap()
+@@ -899,6 +2206,11 @@ void Engine::LoadEntryMap()
  
  void Engine::UnloadMap()
  {
@@ -1815,7 +1850,7 @@ index 17a4a6d..c060e2d 100644
  	if (LevelPackage && LevelPackage != EntryLevelPackage)
  		packages->UnloadPackage(LevelPackage);
  
-@@ -913,8 +2192,20 @@ void Engine::UnloadMap()
+@@ -913,8 +2225,20 @@ void Engine::UnloadMap()
  	// GC::Collect();
  }
  
@@ -1837,7 +1872,7 @@ index 17a4a6d..c060e2d 100644
  	ClientTravelInfo.URL.Clear();
  
  	if (Level)
-@@ -998,7 +2289,7 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
+@@ -998,7 +2322,7 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
  		// Note: the events may spawn actors. We can't use iterators here.
  		// Spawned objects must be initialized twice.
  		// DX breaks if SetInitialState isn't called a second time on the spawned inventory after DeusExCarcass.PostBeginPlay finishes.
@@ -1846,7 +1881,7 @@ index 17a4a6d..c060e2d 100644
  		for (size_t i = 0; i < Level->Actors.size(); i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::BeginPlay); }
  		for (size_t i = 0; i < Level->Actors.size(); i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::PostBeginPlay); }
  		for (size_t i = 0; i < Level->Actors.size(); i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::SetInitialState); }
-@@ -1020,6 +2311,14 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
+@@ -1020,6 +2344,14 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
  {
  	ClientTravelInfo.URL.Clear();
  	pendingInventoryTravel.clear(); // Loading a save is not a map switch - nothing to carry over
@@ -1861,7 +1896,7 @@ index 17a4a6d..c060e2d 100644
  
  	if (Level)
  		CallEvent(console, EventName::NotifyLevelChange);
-@@ -1071,6 +2370,9 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
+@@ -1071,6 +2403,9 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
  	GameInfo = UObject::Cast<UGameInfo>(LevelInfo->Game());
  	if (!GameInfo)
  		Exception::Throw("Save file has no GameInfo actor for " + LevelPackage->GetPackageName().ToString() + "!");
@@ -1871,7 +1906,7 @@ index 17a4a6d..c060e2d 100644
  }
  
  void Engine::PossessSavedPlayer()
-@@ -1108,6 +2410,11 @@ void Engine::PossessSavedPlayer()
+@@ -1108,6 +2443,11 @@ void Engine::PossessSavedPlayer()
  	viewport->Actor()->Player() = viewport;
  	CallEvent(viewport->Actor(), EventName::Possess);
  
@@ -1883,7 +1918,7 @@ index 17a4a6d..c060e2d 100644
  	render->OnMapLoaded();
  }
  
-@@ -1834,6 +3141,47 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1834,6 +3174,47 @@ void Engine::UpdateInput(float timeElapsed)
  
  	ConsoleGamepadState pad = consoleGamepad.Poll(timeElapsed);
  
@@ -1931,7 +1966,7 @@ index 17a4a6d..c060e2d 100644
  	if (padInputDelay > 0.0f)
  		padInputDelay = std::max(0.0f, padInputDelay - timeElapsed);
  
-@@ -1843,6 +3191,30 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1843,6 +3224,30 @@ void Engine::UpdateInput(float timeElapsed)
  	if (m_GamePaused || padInputDelay > 0.0f)
  		ReleaseGamepadGameplay();
  
@@ -1962,7 +1997,7 @@ index 17a4a6d..c060e2d 100644
  	if (consoleOverlayVisible)
  	{
  		// The console overlay owns the pad while it is up; the game is paused behind it.
-@@ -1859,6 +3231,13 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1859,6 +3264,13 @@ void Engine::UpdateInput(float timeElapsed)
  
  	if (pad.Start)
  	{
@@ -1976,7 +2011,7 @@ index 17a4a6d..c060e2d 100644
  		OpenConsoleMenu();
  		return;
  	}
-@@ -1866,6 +3245,83 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1866,6 +3278,87 @@ void Engine::UpdateInput(float timeElapsed)
  	if (!viewport->Actor())
  		return;
  
@@ -2016,7 +2051,7 @@ index 17a4a6d..c060e2d 100644
 +		{
 +			ReleaseGamepadGameplay();
 +			deathTime += timeElapsed;
-+			if (!ComeBack::Enabled)
++			if (afterDying == DeathAsk)
 +			{
 +				if (deathTime > 2.2f || (deathTime > 0.7f && (pad.Confirm || pad.FireHeld)))
 +					OpenDeathPage();
@@ -2026,12 +2061,16 @@ index 17a4a6d..c060e2d 100644
 +				deathPressed = true;		// whatever was held down when it happened
 +			const bool pressed = pad.Confirm || pad.FireHeld;
 +			if (deathTime > 1.0f && std::fmod(deathTime - 1.0f, 2.2f) < timeElapsed)
-+				EnemyBars::Notice("Press fire to come back");
++				EnemyBars::Notice(afterDying == DeathLoad ? "Press fire to load your last save" : "Press fire to come back");
 +			if (deathTime > 1.0f && pressed && !deathPressed)
 +			{
 +				deathTime = 0.0f;
 +				padInputDelay = 0.3f;
-+				if (ComeBack::Now())
++				std::string save;
++				const int slot = afterDying == DeathLoad ? NewestSave(save) : -1;
++				if (slot >= 0)
++					LoadConsoleSaveSlot(slot);
++				else if (afterDying == DeathComeBack && ComeBack::Now())
 +					GiveGemDagger();
 +				else
 +					OpenDeathPage();
@@ -2060,7 +2099,7 @@ index 17a4a6d..c060e2d 100644
  	for (auto& it : activeInputButtons)
  		viewport->Actor()->SetBool(it.first, true);
  	for (auto& it : activeInputAxes)
-@@ -1880,8 +3336,33 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1880,8 +3373,33 @@ void Engine::UpdateInput(float timeElapsed)
  		}
  	}
  
@@ -2095,7 +2134,7 @@ index 17a4a6d..c060e2d 100644
  }
  
  void Engine::ReleaseGamepadGameplay()
-@@ -1923,7 +3404,119 @@ void Engine::ReleaseGamepadGameplay()
+@@ -1923,7 +3441,119 @@ void Engine::ReleaseGamepadGameplay()
  	release(padNextItemDown, IK_RightBracket);
  	release(padUseItemDown, IK_Enter);
  	release(padTranslatorDown, IK_F2);
@@ -2215,7 +2254,7 @@ index 17a4a6d..c060e2d 100644
  
  void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
  {
-@@ -1987,10 +3580,15 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
+@@ -1987,10 +3617,15 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
  	// bInvertMouse is the game's setting and its look code flips the axis itself.
  	const float lookScale = std::max(0.1f, consoleMenuMouseSensitivity / 5.0f);
  	const float invert = consoleInvertLook ? -1.0f : 1.0f;
@@ -2234,7 +2273,7 @@ index 17a4a6d..c060e2d 100644
  		padWroteLook = true;
  	}
  	else if (padWroteLook)
-@@ -2008,33 +3606,49 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
+@@ -2008,33 +3643,49 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
  	// Buttons go through the normal keybinding path, so the game's own binds apply.
  	// Every edge is logged: a button that acts as two things at once is otherwise
  	// indistinguishable from a stray binding elsewhere in the input stack.
@@ -2295,7 +2334,7 @@ index 17a4a6d..c060e2d 100644
  
  	// Firing: a short pulse per trigger press, plus a steady level while a trigger is held.
  	// The pulse alone meant a held trigger rumbled once (and a charge shot, which fires
-@@ -2334,9 +3948,9 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
+@@ -2334,9 +3985,9 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
  			else
  				delta *= 16;
  
@@ -2307,7 +2346,7 @@ index 17a4a6d..c060e2d 100644
  				if (it != inputAliases.end())
  				{
  					InputCommand(it->second, key, delta);
-@@ -2380,9 +3994,50 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
+@@ -2380,9 +4031,50 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
  	}
  }
  
@@ -2359,7 +2398,7 @@ index 17a4a6d..c060e2d 100644
  	{
  		if (!target)
  			continue;
-@@ -2406,16 +4061,38 @@ bool Engine::ExecCommand(const Array<std::string>& args)
+@@ -2406,16 +4098,38 @@ bool Engine::ExecCommand(const Array<std::string>& args)
  
  				if (argindex + 1 < args.size())
  				{
@@ -2400,7 +2439,7 @@ index 17a4a6d..c060e2d 100644
  					default: LogMessage("Unsupported value type found in Engine.ExecCommand"); return false;
  					}
  				}
-@@ -2434,6 +4111,7 @@ bool Engine::ExecCommand(const Array<std::string>& args)
+@@ -2434,6 +4148,7 @@ bool Engine::ExecCommand(const Array<std::string>& args)
  					case ExpressionValueType::ValueFloat: vmArgs.push_back(ExpressionValue::FloatValue(0.0f)); break;
  					case ExpressionValueType::ValueString: vmArgs.push_back(ExpressionValue::StringValue({})); break;
  					case ExpressionValueType::ValueName: vmArgs.push_back(ExpressionValue::NameValue({})); break;
@@ -2408,7 +2447,7 @@ index 17a4a6d..c060e2d 100644
  					default: LogMessage("Unsupported value type found in Engine.ExecCommand"); return false;
  					}
  				}
-@@ -2528,6 +4206,7 @@ void Engine::OpenConsoleMenu()
+@@ -2528,6 +4243,7 @@ void Engine::OpenConsoleMenu()
  {
  #if defined(SURREAL_CONSOLE)
  	OpenConsoleOverlay();
@@ -2416,7 +2455,7 @@ index 17a4a6d..c060e2d 100644
  	return;
  #else
  	if (consoleMenu || consoleMenuVisible)
-@@ -2578,7 +4257,57 @@ namespace
+@@ -2578,7 +4294,60 @@ namespace
  		MusicVolume = 15,
  		SoundVolume = 16,
  		Back = 18,
@@ -2471,11 +2510,14 @@ index 17a4a6d..c060e2d 100644
 +		EliteEnemies = 67,
 +		MiniBosses = 68,
 +		GunUpgrades = 69,
-+		View = 70
++		View = 70,
++		LampShadows = 71,
++		BouncedLight = 72,
++		ShinyFloors = 73
  	};
  
  	// Fixed number of writable slots; the load page lists only the ones that exist.
-@@ -2589,6 +4318,118 @@ namespace
+@@ -2589,6 +4358,121 @@ namespace
  		return value ? "On" : "Off";
  	}
  
@@ -2519,6 +2561,7 @@ index 17a4a6d..c060e2d 100644
 +		case ConsoleOverlaySetting::VolumetricFog: return { &FogVolume::Amount, 3, "VolumetricFog" };
 +		case ConsoleOverlaySetting::StickResponse: return { &AimHelper::Curve, 3, "StickResponse" };
 +		case ConsoleOverlaySetting::EliteEnemies: return { &Elites::Amount, 3, "EliteEnemies" };
++		case ConsoleOverlaySetting::ComeBack: return { &afterDying, 3, "AfterDying" };
 +		default: return {};
 +		}
 +	}
@@ -2539,6 +2582,7 @@ index 17a4a6d..c060e2d 100644
 +	{
 +		switch (setting)
 +		{
++		case ConsoleOverlaySetting::ShinyFloors: return { device ? &device->ShinyFloors : nullptr, "ShinyFloors" };
 +		case ConsoleOverlaySetting::Water: return { device ? &device->BetterWater : nullptr, "BetterWater" };
 +		case ConsoleOverlaySetting::SoftEdges: return { device ? &device->SoftEdges : nullptr, "SoftSmoke" };
 +		case ConsoleOverlaySetting::BetterSky: return { device ? &device->BetterSky : nullptr, "BetterSky" };
@@ -2546,6 +2590,8 @@ index 17a4a6d..c060e2d 100644
 +		case ConsoleOverlaySetting::ContactShading: return { device ? &device->ContactShading : nullptr, "ContactShading" };
 +		case ConsoleOverlaySetting::MovingParts: return { &LightSystem::BakedMovers, "MovingPartsLighting" };
 +		case ConsoleOverlaySetting::LightShadows: return { &DynamicShadows::Enabled, "MovingLightShadows" };
++		case ConsoleOverlaySetting::LampShadows: return { &ShapeShadows::Enabled, "LampShadows" };
++		case ConsoleOverlaySetting::BouncedLight: return { &LightSystem::RichBounce, "BouncedLight" };
 +		case ConsoleOverlaySetting::Marks: return { &LevelMarks::Enabled, "LastingMarks" };
 +		case ConsoleOverlaySetting::HDTextures: return { &UTexture::OverridesEnabled, "HDTextures" };
 +		case ConsoleOverlaySetting::EnemyVariety: return { &enemyVariety, "EnemyVariety" };
@@ -2553,7 +2599,6 @@ index 17a4a6d..c060e2d 100644
 +		case ConsoleOverlaySetting::HomageGuns: shopStale = true; return { &homageGuns, "HomageWeapons" };
 +		case ConsoleOverlaySetting::CleanHud: return { &CleanHud::Enabled, "CleanHud" };
 +		case ConsoleOverlaySetting::SmartEnemies: return { &UPawn::SmartEnemies, "SmartEnemies" };
-+		case ConsoleOverlaySetting::ComeBack: return { &ComeBack::Enabled, "ComeBack" };
 +		case ConsoleOverlaySetting::KeepDesign: return { &Balance::KeepDesign, "KeepDesign" };
 +		case ConsoleOverlaySetting::MiniBosses: return { &Elites::MiniBosses, "MiniBosses" };
 +		case ConsoleOverlaySetting::GunUpgrades: return { &Upgrades::Enabled, "GunUpgrades" };
@@ -2594,7 +2639,7 @@ index 17a4a6d..c060e2d 100644
  	// The engine stores volumes as 0..255; ten steps is what a stick can pick on a pad.
  	std::string VolumeLabel(int volume)
  	{
-@@ -2621,21 +4462,99 @@ void Engine::BuildConsoleOverlayPage()
+@@ -2621,21 +4505,102 @@ void Engine::BuildConsoleOverlayPage()
  
  	auto addItem = [this](const std::string& label, int action)
  	{
@@ -2654,6 +2699,8 @@ index 17a4a6d..c060e2d 100644
 +	{
 +		// The newest save first, whichever slot it went to.
 +		consoleSaveSlots = SavesByAge();
++		if (ComeBack::Enabled)
++			addItem("Come Back Here", 17);
 +		if (!consoleSaveSlots.empty())
 +			addItem("Load Last Save", 100 + consoleSaveSlots[0].Slot);
 +		addItem("Restart Level", 8);
@@ -2666,6 +2713,7 @@ index 17a4a6d..c060e2d 100644
 +		// Drawn by DrawShop; the rows only carry the item numbers.
 +		AddPoints(0);
 +		LoadShop();
++		FillNightmare();
 +		FillUpgrades();
 +		for (size_t i = 0; i < shopCategories[shopCategory].items.size(); i++)
 +			addItem(shopCategories[shopCategory].items[i].name, (int)i);
@@ -2685,6 +2733,13 @@ index 17a4a6d..c060e2d 100644
 +		}
 +	}
 +	else if (consoleOverlayPage == ConsoleOverlayPage::Campaign)
++	{
++		const std::vector<Campaigns::Campaign>& campaigns = Campaigns::Get();
++		for (size_t i = 0; i < campaigns.size(); i++)
++			addItem(campaigns[i].Name + (campaigns[i].Levels > 1 ? ": " + std::to_string(campaigns[i].Levels) + " levels" : ""), (int)i);
++		addItem("Any level", -1);
++	}
++	else if (consoleOverlayPage == ConsoleOverlayPage::Levels)
  	{
 -		addItem("Resume", 0);
 -		// The flyover the app boots into is a cutscene with no player control, so New game is the
@@ -2695,20 +2750,13 @@ index 17a4a6d..c060e2d 100644
 -		addItem("Load game", 3);
 -		addItem("Settings", 4);
 -		addItem("Quit to dashboard", 5);
-+		const std::vector<Campaigns::Campaign>& campaigns = Campaigns::Get();
-+		for (size_t i = 0; i < campaigns.size(); i++)
-+			addItem(campaigns[i].Name + (campaigns[i].Levels > 1 ? ": " + std::to_string(campaigns[i].Levels) + " levels" : ""), (int)i);
-+		addItem("Any level", -1);
-+	}
-+	else if (consoleOverlayPage == ConsoleOverlayPage::Levels)
-+	{
 +		const std::vector<std::string>& levels = Campaigns::Levels();
 +		for (size_t i = 0; i < levels.size(); i++)
 +			addItem(levels[i], (int)i);
  	}
  	else if (consoleOverlayPage == ConsoleOverlayPage::Difficulty)
  	{
-@@ -2644,40 +4563,103 @@ void Engine::BuildConsoleOverlayPage()
+@@ -2644,40 +4609,106 @@ void Engine::BuildConsoleOverlayPage()
  		addItem("Medium", 1);
  		addItem("Hard", 2);
  		addItem("Unreal", 3);
@@ -2766,12 +2814,15 @@ index 17a4a6d..c060e2d 100644
 +			if (device)
 +			{
 +				addItem("Better water: " + OnOff(device->BetterWater), 30);
++				addItem("Reflections on polished floors: " + OnOff(device->ShinyFloors), 73);
 +				addItem(std::string("Volumetric fog: ") + (FogVolume::Amount == FogVolume::Off ? "Off" : FogVolume::Amount == FogVolume::Light ? "Light" : "Thick"), 50);
 +				addItem("Living clouds: " + OnOff(device->BetterSky), 51);
 +				addItem("Light shafts: " + OnOff(device->LightShafts), 35);
 +				addItem("Contact shading: " + OnOff(device->ContactShading), 33);
 +				addItem("Soft smoke and fire: " + OnOff(device->SoftEdges), 43);
 +			}
++			addItem("Bounced light: " + OnOff(LightSystem::RichBounce), 72);
++			addItem("Shadows from lamps and torches: " + OnOff(ShapeShadows::Enabled), 71);
 +			addItem("Shadows from shots: " + OnOff(DynamicShadows::Enabled), 32);
 +			addItem("Soft light on doors and lifts: " + OnOff(LightSystem::BakedMovers), 31);
 +			addItem("Lasting marks: " + OnOff(LevelMarks::Enabled), 34);
@@ -2788,7 +2839,7 @@ index 17a4a6d..c060e2d 100644
 +			break;
 +		case 3:
 +			addItem("Mixed enemies and guns: " + OnOff(enemyVariety), 38);
-+			addItem("Come back after dying: " + OnOff(ComeBack::Enabled), 64);
++			addItem(std::string("After dying: ") + (afterDying == DeathComeBack ? "Come back here" : afterDying == DeathLoad ? "Load the last save" : "Ask me"), 64);
 +			addItem("Smarter enemies: " + OnOff(UPawn::SmartEnemies), 39);
 +			addItem(std::string("Elite enemies: ") + (Elites::Amount == Elites::Off ? "Off" : Elites::Amount == Elites::Some ? "Some" : "Many"), 67);
 +			addItem("Mini-bosses: " + OnOff(Elites::MiniBosses), 68);
@@ -2838,7 +2889,7 @@ index 17a4a6d..c060e2d 100644
  	}
  	else if (consoleOverlayPage == ConsoleOverlayPage::Save)
  	{
-@@ -2694,17 +4676,287 @@ void Engine::BuildConsoleOverlayPage()
+@@ -2694,17 +4725,296 @@ void Engine::BuildConsoleOverlayPage()
  			}
  			addItem("Slot " + std::to_string(slot + 1) + ": " + map, slot);
  		}
@@ -2938,6 +2989,7 @@ index 17a4a6d..c060e2d 100644
 +		{
 +			*choice.Value = std::clamp(value, 0, choice.Count - 1);
 +			packages->SetIniValue("user", "SurrealConsole", choice.Name, std::to_string(*choice.Value));
++			ComeBack::Enabled = afterDying != DeathLoad;
 +			break;
 +		}
 +		const EffectSwitch effect = FindEffect(device, (ConsoleOverlaySetting)setting);
@@ -2952,7 +3004,7 @@ index 17a4a6d..c060e2d 100644
 +			device->Flush(true);
 +		}
 +		// Doors and lifts are worked out together with the rest of the level.
-+		if (changed && setting == (int)ConsoleOverlaySetting::MovingParts && LightSystem::BakedLight && Level)
++		if (changed && (setting == (int)ConsoleOverlaySetting::MovingParts || setting == (int)ConsoleOverlaySetting::BouncedLight) && LightSystem::BakedLight && Level)
 +			Level->Light.StartBaking();
 +		break;
 +	}
@@ -2976,7 +3028,8 @@ index 17a4a6d..c060e2d 100644
 +	// What the other presets leave to the player
 +	bool AnyExtras()
 +	{
-+		return UTexture::OverridesEnabled || DynamicShadows::Enabled || LevelMarks::Enabled || LightSystem::BakedMovers || EnemyBars::Mode != EnemyBars::Off;
++		RenderDevice* device = engine->window ? engine->window->GetRenderDevice() : nullptr;
++		return (device && device->ShinyFloors) || UTexture::OverridesEnabled || ShapeShadows::Enabled || LightSystem::RichBounce || DynamicShadows::Enabled || LevelMarks::Enabled || LightSystem::BakedMovers || EnemyBars::Mode != EnemyBars::Off;
 +	}
 +
 +	int FindGraphicsPreset(RenderDevice* device)
@@ -3026,7 +3079,8 @@ index 17a4a6d..c060e2d 100644
 +	case ConsoleOverlaySetting::Preset:
 +	{
 +		const int current = FindGraphicsPreset(device);
-+		const GraphicsPreset& p = GraphicsPresets[current < 0 ? 2 : next(current, 0, PresetCount - 1, 1)];
++		const int preset = current < 0 ? 2 : next(current, 0, PresetCount - 1, 1);
++		const GraphicsPreset& p = GraphicsPresets[preset];
 +		const bool wasOriginal = current >= 0 && !GraphicsPresets[current].Extras;
 +		ApplyVisualSetting((int)ConsoleOverlaySetting::Supersampling, p.Supersampling);
 +		ApplyVisualSetting((int)ConsoleOverlaySetting::Antialiasing, p.Antialiasing);
@@ -3043,6 +3097,12 @@ index 17a4a6d..c060e2d 100644
 +			ApplySoftLighting(p.SoftLighting);
 +		device->ModelShadows = p.Shadows;
 +		packages->SetIniValue("user", "SurrealConsole", "ModelShadows", p.Shadows ? "True" : "False");
++		if (!p.Extras || preset == 1)
++		{
++			ApplyVisualSetting((int)ConsoleOverlaySetting::LampShadows, 0);
++			ApplyVisualSetting((int)ConsoleOverlaySetting::BouncedLight, 0);
++			ApplyVisualSetting((int)ConsoleOverlaySetting::ShinyFloors, 0);
++		}
 +		if (wasOriginal || !p.Extras)
 +		{
 +			for (ConsoleOverlaySetting extra : { ConsoleOverlaySetting::HDTextures, ConsoleOverlaySetting::LightShadows, ConsoleOverlaySetting::Marks, ConsoleOverlaySetting::MovingParts })
@@ -3131,7 +3191,7 @@ index 17a4a6d..c060e2d 100644
  	}
  }
  
-@@ -2716,6 +4968,9 @@ void Engine::OpenConsoleOverlay()
+@@ -2716,6 +5026,9 @@ void Engine::OpenConsoleOverlay()
  	consoleOverlayVisible = true;
  	consoleOverlayPage = ConsoleOverlayPage::Root;
  	consoleOverlayIndex = 0;
@@ -3141,7 +3201,7 @@ index 17a4a6d..c060e2d 100644
  	BuildConsoleOverlayPage();
  
  	// UE1 pauses through Level.Pauser, so setting the pauser and SetPause together is what
-@@ -2736,15 +4991,94 @@ void Engine::OpenConsoleOverlay()
+@@ -2736,15 +5049,94 @@ void Engine::OpenConsoleOverlay()
  	LogMessage("Console menu: overlay opened");
  }
  
@@ -3239,7 +3299,7 @@ index 17a4a6d..c060e2d 100644
  		return;
  	}
  
-@@ -2755,34 +5089,109 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2755,34 +5147,109 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		{
  			// Back is the same answer as Cancel: return to the page that asked.
  			consoleOverlayPage = consoleConfirmKind == 1 ? ConsoleOverlayPage::Save
@@ -3355,7 +3415,7 @@ index 17a4a6d..c060e2d 100644
  	}
  
  	const bool settingsPage = consoleOverlayPage == ConsoleOverlayPage::Settings;
-@@ -2795,6 +5204,38 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2795,6 +5262,39 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		switch ((ConsoleOverlaySetting)stepAction)
  		{
  		default:
@@ -3389,12 +3449,13 @@ index 17a4a6d..c060e2d 100644
 +		case ConsoleOverlaySetting::AimHelp:
 +		case ConsoleOverlaySetting::StickResponse:
 +		case ConsoleOverlaySetting::EliteEnemies:
++		case ConsoleOverlaySetting::ComeBack:
 +			ApplyVisualSetting(stepAction, *FindChoice((ConsoleOverlaySetting)stepAction).Value + (step > 0.0f ? 1 : -1));
 +			BuildConsoleOverlayPage();
  			break;
  		case ConsoleOverlaySetting::Brightness:
  			ApplyBrightness(consoleMenuBrightness + step * 0.05f);
-@@ -2836,6 +5277,32 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2836,6 +5336,32 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			ApplyCrosshair(step > 0.0f);
  			BuildConsoleOverlayPage();
  			break;
@@ -3427,7 +3488,7 @@ index 17a4a6d..c060e2d 100644
  		case ConsoleOverlaySetting::PostProcessing:
  			ApplyPostProcessing(step > 0.0f);
  			BuildConsoleOverlayPage();
-@@ -2876,6 +5343,38 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2876,6 +5402,38 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			ApplyCrosshair(!consoleCrosshair);
  			BuildConsoleOverlayPage();
  			break;
@@ -3466,7 +3527,7 @@ index 17a4a6d..c060e2d 100644
  		case ConsoleOverlaySetting::PostProcessing:
  			ApplyPostProcessing(!consolePostProcess);
  			BuildConsoleOverlayPage();
-@@ -2885,21 +5384,84 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2885,21 +5443,85 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			consoleOverlayIndex = 0;
  			BuildConsoleOverlayPage();
  			break;
@@ -3488,6 +3549,7 @@ index 17a4a6d..c060e2d 100644
 +		case ConsoleOverlaySetting::AimHelp:
 +		case ConsoleOverlaySetting::StickResponse:
 +		case ConsoleOverlaySetting::EliteEnemies:
++		case ConsoleOverlaySetting::ComeBack:
 +		{
 +			const ChoiceSwitch choice = FindChoice((ConsoleOverlaySetting)action);
 +			ApplyVisualSetting(action, (*choice.Value + 1) % choice.Count);
@@ -3558,7 +3620,7 @@ index 17a4a6d..c060e2d 100644
  		{
  			// Remembered, so the next New game opens on the same difficulty.
  			consoleDifficulty = action;
-@@ -2910,6 +5472,13 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2910,6 +5532,13 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		return;
  	}
  
@@ -3572,7 +3634,7 @@ index 17a4a6d..c060e2d 100644
  	if (consoleOverlayPage == ConsoleOverlayPage::Confirm)
  	{
  		const int kind = consoleConfirmKind;
-@@ -2921,7 +5490,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2921,7 +5550,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		{
  			// Cancel, or a question that lost its subject: back to where it came from.
  			consoleOverlayPage = kind == 1 ? ConsoleOverlayPage::Save
@@ -3581,7 +3643,7 @@ index 17a4a6d..c060e2d 100644
  			consoleOverlayIndex = 0;
  			BuildConsoleOverlayPage();
  		}
-@@ -2937,6 +5506,16 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2937,6 +5566,16 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		{
  			LoadConsoleSaveSlot(slot);
  		}
@@ -3598,7 +3660,7 @@ index 17a4a6d..c060e2d 100644
  		else
  		{
  			CloseConsoleOverlay();
-@@ -2947,13 +5526,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2947,13 +5586,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  
  	if (consoleOverlayPage == ConsoleOverlayPage::Save)
  	{
@@ -3613,7 +3675,7 @@ index 17a4a6d..c060e2d 100644
  		{
  			// Writing over a save is worth one question, and the slot may already hold a map.
  			std::string map;
-@@ -2976,18 +5549,17 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2976,18 +5609,17 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  
  	if (consoleOverlayPage == ConsoleOverlayPage::Load)
  	{
@@ -3639,7 +3701,7 @@ index 17a4a6d..c060e2d 100644
  			consoleOverlayPage = ConsoleOverlayPage::Confirm;
  			consoleOverlayIndex = 0;
  			BuildConsoleOverlayPage();
-@@ -2995,15 +5567,77 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2995,15 +5627,85 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		return;
  	}
  
@@ -3681,6 +3743,14 @@ index 17a4a6d..c060e2d 100644
 +	case 14:
 +		OpenOwnPage(MenuPage::GraphicsReport(), consoleOverlayIndex);
 +		break;
++	case 17:
++		CloseConsoleOverlay();
++		deathTime = 0.0f;
++		if (ComeBack::Now())
++			GiveGemDagger();
++		else
++			EnemyBars::Notice("That does not work in this level. Load a save or restart it");
++		break;
 +	case 15:
 +		OpenOwnPage(MenuPage::PlayerSetup(), consoleOverlayIndex);
 +		break;
@@ -3720,7 +3790,7 @@ index 17a4a6d..c060e2d 100644
  		break;
  	case 2:
  		consoleOverlayPage = ConsoleOverlayPage::Save;
-@@ -3015,15 +5649,10 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -3015,15 +5717,10 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		consoleOverlayIndex = 0;
  		BuildConsoleOverlayPage();
  		break;
@@ -3737,7 +3807,7 @@ index 17a4a6d..c060e2d 100644
  		consoleOverlayPage = ConsoleOverlayPage::Confirm;
  		consoleOverlayIndex = 0;
  		BuildConsoleOverlayPage();
-@@ -3031,6 +5660,31 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -3031,6 +5728,31 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  	}
  }
  
@@ -3769,7 +3839,7 @@ index 17a4a6d..c060e2d 100644
  void Engine::LoadConsoleSaveSlot(int slot)
  {
  	// Unpause first, exactly as the desktop menu does before it travels.
-@@ -3041,6 +5695,19 @@ void Engine::LoadConsoleSaveSlot(int slot)
+@@ -3041,6 +5763,19 @@ void Engine::LoadConsoleSaveSlot(int slot)
  		LoadFromSaveFile(UnrealURL("?load=" + std::to_string(slot)));
  		PossessSavedPlayer();
  		LogMessage("Console menu: loaded " + (Level && Level->package ? Level->package->GetPackageName().ToString() : std::string("?")));
@@ -3789,7 +3859,7 @@ index 17a4a6d..c060e2d 100644
  	}
  	catch (const std::exception& e)
  	{
-@@ -3065,18 +5732,294 @@ void Engine::CloseConsoleOverlay()
+@@ -3065,18 +5800,297 @@ void Engine::CloseConsoleOverlay()
  	// confirming press does not immediately act in game.
  	padInputDelay = 0.3f;
  	ReleaseAllInput();
@@ -3841,7 +3911,7 @@ index 17a4a6d..c060e2d 100644
 +		case ConsoleOverlaySetting::AutoScale: return "Lowers the resolution while the console cannot keep up, and raises it again after.";
 +		case ConsoleOverlaySetting::EnemyAmount: return "How many more enemies a level gets, close to its own ones. +100% is twice as many.";
 +		case ConsoleOverlaySetting::EnemyVariety: return "Swaps some enemies and guns for similar ones, so no two games are the same.";
-+		case ConsoleOverlaySetting::ComeBack: return "You return at a start of the same level, and what is dead stays dead. Keys, upgrades and experience are kept. Off: load or restart.";
++		case ConsoleOverlaySetting::ComeBack: return "Come back in this level with your keys, upgrades and XP, load your newest save, or choose every time.";
 +		case ConsoleOverlaySetting::KeepDesign: return "Unreal Nightmare has its own balance: there the rates below, smarter enemies and unfit mutators do not count. From the next level on.";
 +		case ConsoleOverlaySetting::SmartEnemies: return "They lead their shots, call others to help, and look for you when you hide.";
 +		case ConsoleOverlaySetting::SwapEnemies: return "How many of a level's ordinary enemies become others. Counts from the next level on.";
@@ -3873,6 +3943,9 @@ index 17a4a6d..c060e2d 100644
 +		case ConsoleOverlaySetting::BetterSky: return "Clouds drift, change shape and catch the sun, instead of a sliding picture.";
 +		case ConsoleOverlaySetting::LightShafts: return "Beams around lamps and through openings to the sky.";
 +		case ConsoleOverlaySetting::ContactShading: return "Soft darkness in corners and where things touch the ground.";
++		case ConsoleOverlaySetting::ShinyFloors: return "Floors of ships, palaces and tiled halls mirror the room, sharper the closer something is.";
++		case ConsoleOverlaySetting::LampShadows: return "Creatures and you throw real shadows from every lamp near them, on walls too.";
++		case ConsoleOverlaySetting::BouncedLight: return "Light bounces on and carries the colour of walls and floors along, that of explosions as well. Needs Soft lighting.";
 +		case ConsoleOverlaySetting::LightShadows: return "Rockets, plasma and explosions throw shadows as they pass.";
 +		case ConsoleOverlaySetting::MovingParts: return "Gives doors and lifts the same soft lighting as the level.";
 +		case ConsoleOverlaySetting::Marks: return "Scorch marks, bullet holes and blood stay until you leave the level.";
@@ -4088,7 +4161,7 @@ index 17a4a6d..c060e2d 100644
  	// Everything else is dimmed while the menu is up; the menu itself is the exception.
  	float savedCanvasDim = 1.0f;
  	if (render.Device)
-@@ -3085,84 +6028,308 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
+@@ -3085,84 +6099,310 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
  		render.Device->CanvasDim = 1.0f;
  	}
  
@@ -4277,7 +4350,7 @@ index 17a4a6d..c060e2d 100644
 +
 +		help = SettingHelp(action);
 +		const ConsoleOverlaySetting chosen = (ConsoleOverlaySetting)action;
-+		if ((chosen == ConsoleOverlaySetting::Water || chosen == ConsoleOverlaySetting::SoftEdges || chosen == ConsoleOverlaySetting::LightShafts || chosen == ConsoleOverlaySetting::VolumetricFog || chosen == ConsoleOverlaySetting::ContactShading) &&
++		if ((chosen == ConsoleOverlaySetting::Water || chosen == ConsoleOverlaySetting::ShinyFloors || chosen == ConsoleOverlaySetting::SoftEdges || chosen == ConsoleOverlaySetting::LightShafts || chosen == ConsoleOverlaySetting::VolumetricFog || chosen == ConsoleOverlaySetting::ContactShading) &&
 +			window && window->GetRenderDevice() && !window->GetRenderDevice()->DepthReadable())
 +			help = "Only works here with Antialiasing off, on the Graphics page.";
 +		hints[0].action = "Change";
@@ -4397,6 +4470,8 @@ index 17a4a6d..c060e2d 100644
 +			help = SaveSlotName(action - 100) + " in " + consoleSaveSlots[0].MapName + ", " + SaveSlotTime(action - 100);
 +		else if (action == 8)
 +			help = "Start this level again with what you carried into it.";
++		else if (action == 17)
++			help = "At a start of this level, with keys, upgrades and experience. What is dead stays dead.";
 +		hints.pop_back();
 +	}
 +	else
@@ -4465,7 +4540,7 @@ index 17a4a6d..c060e2d 100644
  
  	if (render.Device)
  		render.Device->CanvasDim = savedCanvasDim;
-@@ -3252,7 +6419,21 @@ bool Engine::SaveGameFromMenu(int slot)
+@@ -3252,7 +6492,21 @@ bool Engine::SaveGameFromMenu(int slot)
  	const std::string description = Level->package->GetPackageName().ToString();
  	try
  	{
@@ -4487,7 +4562,7 @@ index 17a4a6d..c060e2d 100644
  		LogMessage("Console menu: saved slot " + std::to_string(slot) + " (" + description + ")");
  		return true;
  	}
-@@ -3265,35 +6446,49 @@ bool Engine::SaveGameFromMenu(int slot)
+@@ -3265,35 +6519,49 @@ bool Engine::SaveGameFromMenu(int slot)
  
  void Engine::StartNewGame()
  {
@@ -4557,7 +4632,7 @@ index 17a4a6d..c060e2d 100644
  }
  
  void Engine::ApplyMusicVolume(int volume)
-@@ -3981,7 +7176,7 @@ void Engine::ApplyPostProcessing(bool enabled)
+@@ -3981,7 +7249,7 @@ void Engine::ApplyPostProcessing(bool enabled)
  	consolePostProcess = enabled;
  	if (window && window->GetRenderDevice())
  		window->GetRenderDevice()->PostProcess = enabled;
@@ -4740,10 +4815,10 @@ index 9dbedb3..e6bd1db 100644
  	bool IsDeusEx() const { return gameExecutableName == "DeusEx"; }
 diff --git a/src/SurrealEngine/SurrealEngine/Light/DynamicShadows.cpp b/src/SurrealEngine/SurrealEngine/Light/DynamicShadows.cpp
 new file mode 100644
-index 0000000..356262c
+index 0000000..b3cf87c
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/Light/DynamicShadows.cpp
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,160 @@
 +
 +#include "Precomp.h"
 +#include "DynamicShadows.h"
@@ -4756,8 +4831,9 @@ index 0000000..356262c
 +
 +bool DynamicShadows::Enabled = true;
 +
-+void DynamicShadows::BeginFrame(ULevel* level, const LightBaker* baker)
++void DynamicShadows::BeginFrame(ULevel* level, const LightBaker* baker, ShapeShadows* shapes)
 +{
++	Shapes = shapes;
 +	Level = level;
 +	Baker = baker;
 +	Bodies.clear();
@@ -4786,6 +4862,11 @@ index 0000000..356262c
 +	float visible = 1.0f;
 +	for (const Body* body : Near)
 +	{
++		if (body->Outline)
++		{
++			visible *= body->Outline->Visible(point);
++			continue;
++		}
 +		// Squashed so that the body becomes a ball.
 +		const float squash = body->Radius / body->HalfHeight;
 +		const vec3 from(LightLocation.x - body->Center.x, LightLocation.y - body->Center.y, (LightLocation.z - body->Center.z) * squash);
@@ -4819,7 +4900,7 @@ index 0000000..356262c
 +	Near.clear();
 +	UActor* owner = light->Owner();
 +	UActor* instigator = (UActor*)light->Instigator();
-+	for (const Body& body : Bodies)
++	for (Body& body : Bodies)
 +	{
 +		const vec3 d = body.Center - LightLocation;
 +		const float reach = LightRadius + body.HalfHeight;
@@ -4830,6 +4911,7 @@ index 0000000..356262c
 +		const float keepOff = body.Actor == owner || body.Actor == instigator ? 4.0f : 1.7f;
 +		if (body.Actor == light || flat * flat + high * high < keepOff * keepOff)
 +			continue;
++		body.Outline = Shapes ? Shapes->Outline(light, body.Actor) : nullptr;
 +		Near.push_back(&body);
 +	}
 +
@@ -4899,13 +4981,14 @@ index 0000000..356262c
 +}
 diff --git a/src/SurrealEngine/SurrealEngine/Light/DynamicShadows.h b/src/SurrealEngine/SurrealEngine/Light/DynamicShadows.h
 new file mode 100644
-index 0000000..17c04cd
+index 0000000..21aa328
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/Light/DynamicShadows.h
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,46 @@
 +#pragma once
 +
 +#include "Math/vec.h"
++#include "ShapeShadows.h"
 +#include <vector>
 +
 +class LightBaker;
@@ -4919,7 +5002,7 @@ index 0000000..17c04cd
 +public:
 +	static bool Enabled;
 +
-+	void BeginFrame(ULevel* level, const LightBaker* baker);
++	void BeginFrame(ULevel* level, const LightBaker* baker, ShapeShadows* shapes = nullptr);
 +	void AddBody(UActor* actor);
 +
 +	// How much of the light each texel sees, 0 to 1. False when none of the surface sees it.
@@ -4931,11 +5014,13 @@ index 0000000..17c04cd
 +		vec3 Center;
 +		float Radius, HalfHeight;
 +		UActor* Actor;
++		const ShapeShadows::Mask* Outline = nullptr;
 +	};
 +
 +	float Visible(const vec3& point) const;
 +
 +	std::vector<Body> Bodies;
++	ShapeShadows* Shapes = nullptr;
 +	std::vector<const Body*> Near;
 +	std::vector<float> Grid;
 +	ULevel* Level = nullptr;
@@ -5411,13 +5496,14 @@ index 0000000..214580b
 +};
 diff --git a/src/SurrealEngine/SurrealEngine/Light/LightBaker.cpp b/src/SurrealEngine/SurrealEngine/Light/LightBaker.cpp
 new file mode 100644
-index 0000000..11ef2a4
+index 0000000..84f940d
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/Light/LightBaker.cpp
-@@ -0,0 +1,704 @@
+@@ -0,0 +1,770 @@
 +#include "Precomp.h"
 +#include "LightBaker.h"
 +#include <algorithm>
++#include <chrono>
 +#include <cmath>
 +#include <numeric>
 +
@@ -5508,7 +5594,8 @@ index 0000000..11ef2a4
 +	const float ax = fx - x0, ay = fy - y0;
 +	const float w[4] = { (1.0f - ax) * (1.0f - ay), ax * (1.0f - ay), (1.0f - ax) * ay, ax * ay };
 +	const int i[4] = { y0 * CoarseWidth + x0, y0 * CoarseWidth + x1, y1 * CoarseWidth + x0, y1 * CoarseWidth + x1 };
-+	bounce = Bounce[i[0]] * w[0] + Bounce[i[1]] * w[1] + Bounce[i[2]] * w[2] + Bounce[i[3]] * w[3];
++	const std::vector<vec3>& from = Stage.load(std::memory_order_acquire) == 2 ? Second : Bounce;
++	bounce = from[i[0]] * w[0] + from[i[1]] * w[1] + from[i[2]] * w[2] + from[i[3]] * w[3];
 +	openness = Openness[i[0]] * w[0] + Openness[i[1]] * w[1] + Openness[i[2]] * w[2] + Openness[i[3]] * w[3];
 +}
 +
@@ -5554,8 +5641,18 @@ index 0000000..11ef2a4
 +	return scale;
 +}
 +
-+LightBaker::LightBaker(std::unique_ptr<LightBakeScene> scene, int numThreads) : Scene(std::move(scene))
++LightBaker::LightBaker(std::unique_ptr<LightBakeScene> scene, int numThreads, bool rich) : Scene(std::move(scene)), Rich(rich)
 +{
++	if (Rich)
++	{
++		// Averaged over a whole picture a colour comes out greyer than it looks.
++		for (LightBakeScene::Material& material : Scene->Materials)
++		{
++			const float grey = (material.Albedo.x + material.Albedo.y + material.Albedo.z) / 3.0f;
++			const vec3 strong = (material.Albedo - vec3(grey)) * 1.6f + vec3(grey * 1.15f);
++			material.Albedo = vec3(std::clamp(strong.x, 0.0f, 0.85f), std::clamp(strong.y, 0.0f, 0.85f), std::clamp(strong.z, 0.0f, 0.85f));
++		}
++	}
 +	Prepare();
 +	for (int i = 0; i < numThreads; i++)
 +		Threads.emplace_back([this]() { Work(); });
@@ -5674,6 +5771,27 @@ index 0000000..11ef2a4
 +		Results[Order[i]] = std::move(result);
 +		Ready[Order[i]].store(true, std::memory_order_release);
 +		Done++;
++	}
++	if (Rich)
++		WorkOnSecond();
++}
++
++// Once everything has its first bounce, that light sets out again.
++void LightBaker::WorkOnSecond()
++{
++	while (!Stop && Done < (int)Order.size())
++		std::this_thread::sleep_for(std::chrono::milliseconds(5));
++	while (!Stop)
++	{
++		const int i = NextSecond++;
++		if (i >= (int)Order.size())
++			break;
++		LightBakeResult& result = *Results[Order[i]];
++		const LightBakeScene::Map& map = Scene->Maps[Order[i]];
++		BakeBounce(Order[i], result, Coverage(Order[i], Grid(map, 1), map.Width, map.Height), true);
++		if (Stop)
++			break;
++		result.Stage.store(2, std::memory_order_release);
 +	}
 +}
 +
@@ -5981,7 +6099,36 @@ index 0000000..11ef2a4
 +		const int ty = std::clamp((int)std::floor(texel.y + 0.5f), 0, map.Height - 1);
 +		light += map.Direct[ty * map.Width + tx] * material.Albedo;
 +	}
++	// What reached it from other walls. Always the first round, as the second is still being written.
++	if (Rich && node.Map >= 0)
++	{
++		if (const LightBakeResult* result = Result(node.Map); result && Done == (int)Order.size() && !result->Bounce.empty())
++		{
++			const vec2 texel = Grid(Scene->Maps[node.Map], 1).Texel(at);
++			const int tx = std::clamp((int)std::floor(texel.x + 0.5f), 0, result->CoarseWidth - 1);
++			const int ty = std::clamp((int)std::floor(texel.y + 0.5f), 0, result->CoarseHeight - 1);
++			light += result->Bounce[(size_t)ty * result->CoarseWidth + tx] * material.Albedo;
++		}
++	}
 +	return true;
++}
++
++vec3 LightBaker::Surroundings(const vec3& point, float radius) const
++{
++	enum { Rays = 14 };
++	vec3 sum(0.0f);
++	for (int k = 0; k < Rays; k++)
++	{
++		const float z = 1.0f - (2.0f * k + 1.0f) / Rays;
++		const float r = std::sqrt(1.0f - z * z), a = k * 2.39996323f;
++		const vec3 ray(std::cos(a) * r, std::sin(a) * r, z);
++		float t = 1.0f;
++		const int hit = ClosestHit(point, point + ray * radius, t);
++		if (hit < 0 || Scene->Nodes[hit].Material < 0 || dot(Scene->Nodes[hit].Normal, ray) > 0.0f)
++			continue;
++		sum += Scene->Materials[Scene->Nodes[hit].Material].Albedo * ((1.0f - t) * (1.0f - t));
++	}
++	return sum * (1.0f / Rays);
 +}
 +
 +void LightBaker::Probe(const vec3& point, vec3& base, vec3 dir[3]) const
@@ -6024,14 +6171,18 @@ index 0000000..11ef2a4
 +		dir[i] = dir[i] * (2.0f / used);
 +}
 +
-+void LightBaker::BakeBounce(int index, LightBakeResult& result, const std::vector<uint8_t>& coarseValid)
++void LightBaker::BakeBounce(int index, LightBakeResult& result, const std::vector<uint8_t>& coarseValid, bool second)
 +{
++	std::vector<float> openAgain;
++	std::vector<vec3>& bounce = second ? result.Second : result.Bounce;
++	std::vector<float>& openness = second ? openAgain : result.Openness;
++	const float strength = Rich ? BounceStrength * 1.35f : BounceStrength;
 +	const LightBakeScene::Map& map = Scene->Maps[index];
 +	const int width = map.Width, height = map.Height;
 +	const Grid grid(map, 1);
 +
-+	result.Bounce.assign((size_t)width * height, vec3(0.0f));
-+	result.Openness.assign((size_t)width * height, 1.0f);
++	bounce.assign((size_t)width * height, vec3(0.0f));
++	openness.assign((size_t)width * height, 1.0f);
 +
 +	// Polygons smaller than a texel have no centre on them: use the polygon's own middle.
 +	const bool tiny = std::find(coarseValid.begin(), coarseValid.end(), 1) == coarseValid.end();
@@ -6063,8 +6214,8 @@ index 0000000..11ef2a4
 +				continue;
 +			if (tiny && i > 0)
 +			{
-+				result.Bounce[i] = result.Bounce[0];
-+				result.Openness[i] = result.Openness[0];
++				bounce[i] = bounce[0];
++				openness[i] = openness[0];
 +				continue;
 +			}
 +
@@ -6099,9 +6250,9 @@ index 0000000..11ef2a4
 +			if (used * 4 >= BounceRays)
 +			{
 +				// Bright rooms level off, so the light keeps its direction and the mood stays.
-+				light = light * (BounceStrength / used);
-+				result.Bounce[i] = light * (1.0f / (1.0f + 2.0f * std::max(light.x, std::max(light.y, light.z))));
-+				result.Openness[i] = 0.4f + 0.6f * open / used;
++				light = light * (strength / used);
++				bounce[i] = light * (1.0f / (1.0f + 2.0f * std::max(light.x, std::max(light.y, light.z))));
++				openness[i] = 0.4f + 0.6f * open / used;
 +			}
 +			else
 +			{
@@ -6113,18 +6264,18 @@ index 0000000..11ef2a4
 +
 +	if (!tiny)
 +	{
-+		Soften(result.Bounce, valid, width, height);
-+		Soften(result.Openness, valid, width, height);
-+		Spread(result.Bounce, valid, width, height);
-+		Spread(result.Openness, valid, width, height);
++		Soften(bounce, valid, width, height);
++		Soften(openness, valid, width, height);
++		Spread(bounce, valid, width, height);
++		Spread(openness, valid, width, height);
 +	}
 +}
 diff --git a/src/SurrealEngine/SurrealEngine/Light/LightBaker.h b/src/SurrealEngine/SurrealEngine/Light/LightBaker.h
 new file mode 100644
-index 0000000..e38dd08
+index 0000000..7088043
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/Light/LightBaker.h
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,144 @@
 +#pragma once
 +
 +#include "Math/vec.h"
@@ -6191,6 +6342,11 @@ index 0000000..e38dd08
 +	std::vector<vec3> Bounce;
 +	std::vector<float> Openness;
 +
++	// The same once more, with the light that has already bounced once. Only there when wanted, and
++	// only to be read after Stage says so.
++	std::vector<vec3> Second;
++	std::atomic<int> Stage{ 1 };
++
 +	void Upsample(int x, int y, vec3& bounce, float& openness) const;
 +};
 +
@@ -6202,7 +6358,8 @@ index 0000000..e38dd08
 +class LightBaker
 +{
 +public:
-+	LightBaker(std::unique_ptr<LightBakeScene> scene, int numThreads);
++	// Rich: light bounces on, and brings more of the colour of walls and floors along.
++	LightBaker(std::unique_ptr<LightBakeScene> scene, int numThreads, bool rich = false);
 +	~LightBaker();
 +
 +	// Null until that lightmap is finished.
@@ -6226,6 +6383,10 @@ index 0000000..e38dd08
 +	// an even part, and for red, green and blue the direction it leans towards.
 +	void Probe(const vec3& point, vec3& base, vec3 dir[3]) const;
 +
++	// What the surroundings would throw back of a light that shines here for a moment: a colour, and
++	// how much of it. For shots and explosions.
++	vec3 Surroundings(const vec3& point, float radius) const;
++
 +	bool AnyHit(const vec3& from, const vec3& to) const;
 +	int ClosestHit(const vec3& from, const vec3& to, float& t) const;
 +
@@ -6235,7 +6396,8 @@ index 0000000..e38dd08
 +	void Work();
 +	std::unique_ptr<LightBakeResult> Bake(int index);
 +	void BakeLight(const LightBakeScene::Map& map, int light, LightBakeResult& result, const std::vector<uint8_t>& valid, const std::vector<uint8_t>& coarseValid);
-+	void BakeBounce(int index, LightBakeResult& result, const std::vector<uint8_t>& coarseValid);
++	void BakeBounce(int index, LightBakeResult& result, const std::vector<uint8_t>& coarseValid, bool second = false);
++	void WorkOnSecond();
 +	std::vector<uint8_t> Coverage(int index, const Grid& grid, int width, int height) const;
 +	int Trace(int node, vec3 from, vec3 to, float t0, float t1, bool any, float& t) const;
 +	bool Inside(const LightBakeScene::Node& node, const vec3& p, float margin) const;
@@ -6249,6 +6411,8 @@ index 0000000..e38dd08
 +	std::vector<std::unique_ptr<LightBakeResult>> Results;
 +	std::unique_ptr<std::atomic<bool>[]> Ready;
 +	std::vector<std::thread> Threads;
++	bool Rich = false;
++	std::atomic<int> NextSecond{ 0 };
 +	std::atomic<int> Next{ 0 };
 +	std::atomic<int> Done{ 0 };
 +	std::atomic<bool> Stop{ false };
@@ -6326,7 +6490,7 @@ index 35d7cd6..15f3ef1 100644
  	void SearchlightEffect(LightEffectArgs* args);
  	void OmniBumpMapEffect(LightEffectArgs* args);
 diff --git a/src/SurrealEngine/SurrealEngine/Light/LightSystem.cpp b/src/SurrealEngine/SurrealEngine/Light/LightSystem.cpp
-index 9c87f07..94de76e 100644
+index 9c87f07..06b88da 100644
 --- a/src/SurrealEngine/SurrealEngine/Light/LightSystem.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Light/LightSystem.cpp
 @@ -1,6 +1,17 @@
@@ -6347,7 +6511,7 @@ index 9c87f07..94de76e 100644
  #include "Packages/Engine/Actors/UActor.h"
  #include "Packages/Engine/Actors/Info/ULevelInfo.h"
  #include "Packages/Engine/Resources/Level/ULevel.h"
-@@ -42,30 +53,311 @@ void LightSystem::OnMapLoaded()
+@@ -42,30 +53,312 @@ void LightSystem::OnMapLoaded()
  		if (light->VolumeRadius() != 0)
  			engine->Level->Light.FogBalls.push_back(light);
  	}
@@ -6533,7 +6697,7 @@ index 9c87f07..94de76e 100644
 +
 +	// Leaves the game and audio threads their own cores.
 +	const int cores = (int)std::thread::hardware_concurrency();
-+	Baker = std::make_unique<LightBaker>(std::move(scene), std::clamp(cores - 3, 1, 5));
++	Baker = std::make_unique<LightBaker>(std::move(scene), std::clamp(cores - 3, 1, 5), RichBounce);
 +}
 +
 +void LightSystem::AddBakeLights(LightBakeScene& scene, std::map<UActor*, int>& lightIndex, UModel* model, const LightMapIndex& lmindex, int map, int bitBase)
@@ -6638,7 +6802,8 @@ index 9c87f07..94de76e 100644
 +		LogMessage("Light bake: " + Baker->Report());
 +	}
  
-+	Shadows.BeginFrame(engine->Level, Baker.get());
++	Shadows.BeginFrame(engine->Level, Baker.get(), &Shapes);
++	ShadeBudget = 160 * 1024;
  	LightTree.Lights.clear();
  	for (UActor* actor : engine->Level->Actors)
  	{
@@ -6667,7 +6832,7 @@ index 9c87f07..94de76e 100644
  		// Flicker lights flickered randomly every frame in UE1 but this looks terrible at higher refresh rates.
  		// Use an upper cap on how often it will flicker that roughly matches what was probably intended.
  		if (lightType == LT_Flicker && actor->Light.NextFlickerTime < actor->Level()->TimeSeconds())
-@@ -75,44 +367,8 @@ void LightSystem::BeginFrame()
+@@ -75,61 +368,61 @@ void LightSystem::BeginFrame()
  			actor->Light.FlickerRandom = (RandInt(1) != 0);
  		}
  
@@ -6714,10 +6879,11 @@ index 9c87f07..94de76e 100644
  			actor->Light.LastUpdate = FrameCounter;
  
  		LightTree.Lights.push_back(actor);
-@@ -120,16 +376,51 @@ void LightSystem::BeginFrame()
+ 	}
  	LightTree.CreateTLAS();
- }
- 
++	Shapes.BeginFrame(engine->Level, LightTree, FrameCounter);
++}
++
 +void LightSystem::UpdateProbe(UActor* actor)
 +{
 +	auto& state = actor->TouchingLights;
@@ -6739,8 +6905,8 @@ index 9c87f07..94de76e 100644
 +	}
 +	for (int i = 0; i < 4; i++)
 +		state.Probe[i] = first ? state.ProbeTarget[i] : mix(state.Probe[i], state.ProbeTarget[i], 0.12f);
-+}
-+
+ }
+ 
  void LightSystem::UpdateLightList(UActor* actor)
  {
 +	if (actor == PreviewActor)
@@ -6767,7 +6933,7 @@ index 9c87f07..94de76e 100644
  
  	if (actor->bUnlit())
  		return;
-@@ -148,13 +439,26 @@ void LightSystem::UpdateLightList(UActor* actor)
+@@ -148,13 +441,26 @@ void LightSystem::UpdateLightList(UActor* actor)
  		{
  			float radius = light->WorldLightRadius();
  			vec3 L = light->Location() - location;
@@ -6800,7 +6966,7 @@ index 9c87f07..94de76e 100644
  	}
  }
 diff --git a/src/SurrealEngine/SurrealEngine/Light/LightSystem.h b/src/SurrealEngine/SurrealEngine/Light/LightSystem.h
-index f13e7ec..e560f91 100644
+index f13e7ec..7f126b6 100644
 --- a/src/SurrealEngine/SurrealEngine/Light/LightSystem.h
 +++ b/src/SurrealEngine/SurrealEngine/Light/LightSystem.h
 @@ -3,6 +3,8 @@
@@ -6821,17 +6987,19 @@ index f13e7ec..e560f91 100644
  
  struct LightmapTexture
  {
-@@ -25,6 +29,9 @@ struct LightmapTexture
+@@ -25,6 +29,11 @@ struct LightmapTexture
  	int LastStaticUpdate = -1;
  	int LastDynamicUpdate = -1;
  	Array<vec3> StaticLightColors;
 +	// The part of the static light that never changes, kept when other lights on it flicker
 +	int LastSteadyUpdate = -1;
 +	Array<vec3> SteadyLightColors;
++	int BakeStage = 0;			// how often its light had bounced
++	bool Shaded = false;		// somebody stood in the way of a lamp
  };
  
  class VertexLight
-@@ -153,6 +160,8 @@ public:
+@@ -153,6 +162,8 @@ public:
  
  	vec3 AmbientColor;
  	float ScaleGlow;
@@ -6840,7 +7008,7 @@ index f13e7ec..e560f91 100644
  	enum { MaxLights = 8, MaxFogBalls = 4 };
  	struct Light
  	{
-@@ -191,6 +200,17 @@ public:
+@@ -191,6 +202,19 @@ public:
  
  	void SetLevel(ULevel* level);
  
@@ -6848,6 +7016,8 @@ index f13e7ec..e560f91 100644
 +	static bool BakedLight;
 +	// Doors, lifts and other moving parts take part in it
 +	static bool BakedMovers;
++	// Light bounces more than once, and that of shots and explosions too
++	static bool RichBounce;
 +	// Shown in the shop: lit by lamps of its own instead of the room's
 +	static UActor* PreviewActor;
 +	void StartBaking();
@@ -6858,7 +7028,7 @@ index f13e7ec..e560f91 100644
  	TextureInfo GetMoverLightmap(UMover* mover, const Poly& poly, UZoneInfo* zoneActor, UModel* model);
  	TextureInfo GetLevelLightmap(BspSurface& surface, UZoneInfo* zoneActor, UModel* model);
  
-@@ -208,17 +228,41 @@ public:
+@@ -208,17 +232,43 @@ public:
  		vec3 Color;
  		float InvRadiusSquared;
  	};
@@ -6890,6 +7060,8 @@ index f13e7ec..e560f91 100644
 +
 +	std::map<std::pair<UModel*, int>, int> MoverMaps;	// where the lightmaps of moving parts sit in the bake
 +	DynamicShadows Shadows;
++	ShapeShadows Shapes;
++	int ShadeBudget = 0;	// texels per frame for the shadows of lamps
 +
  	LightmapBuilder Builder;
 +	void AddSceneNodes(LightBakeScene& scene, UModel* model, const Array<uint32_t>& surfaceFlags);
@@ -6902,7 +7074,7 @@ index f13e7ec..e560f91 100644
  	std::map<uint64_t, std::pair<int, std::unique_ptr<LightmapTexture>>> fogtextures;
  	Array<UActor*> FogBalls;
 diff --git a/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp b/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp
-index d5530d1..75c7e9f 100644
+index d5530d1..53253c3 100644
 --- a/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Light/LightSystem_Light.cpp
 @@ -1,6 +1,7 @@
@@ -6913,13 +7085,14 @@ index d5530d1..75c7e9f 100644
  #include "RenderDevice/RenderDevice.h"
  #include "Engine.h"
  #include "Render/RenderSubsystem.h"
-@@ -10,6 +11,28 @@
+@@ -10,6 +11,29 @@
  #include "Packages/Engine/Resources/Level/UPolys.h"
  #include "Packages/Engine/Resources/Level/UModel.h"
  
 +bool LightSystem::BakedLight = true;
 +bool LightSystem::BakedMovers = true;
 +UActor* LightSystem::PreviewActor = nullptr;
++bool LightSystem::RichBounce = false;
 +
 +// Where the editor lit a mover, which is not always where it stands now.
 +mat4 LightSystem::MoverToWorld(UMover* mover)
@@ -6942,7 +7115,7 @@ index d5530d1..75c7e9f 100644
  TextureInfo LightSystem::GetMoverLightmap(UMover* mover, const Poly& poly, UZoneInfo* zoneActor, UModel* model)
  {
  	Coords localCoords;
-@@ -29,9 +52,7 @@ TextureInfo LightSystem::GetMoverLightmap(UMover* mover, const Poly& poly, UZone
+@@ -29,9 +53,7 @@ TextureInfo LightSystem::GetMoverLightmap(UMover* mover, const Poly& poly, UZone
  	}
  	else
  	{
@@ -6953,7 +7126,7 @@ index d5530d1..75c7e9f 100644
  	}
  	Coords worldCoords = Coords::FromMatrix(objectToWorld);
  
-@@ -81,10 +102,10 @@ TextureInfo LightSystem::GetLevelLightmap(BspSurface& surface, UZoneInfo* zoneAc
+@@ -81,10 +103,10 @@ TextureInfo LightSystem::GetLevelLightmap(BspSurface& surface, UZoneInfo* zoneAc
  	mapCoords.XAxis = model->Vectors[surface.vTextureU];
  	mapCoords.YAxis = model->Vectors[surface.vTextureV];
  	mapCoords.ZAxis = model->Vectors[surface.vNormal];
@@ -6966,7 +7139,7 @@ index d5530d1..75c7e9f 100644
  {
  	if (lightmapIndex < 0)
  		return {};
-@@ -94,6 +115,29 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
+@@ -94,6 +116,29 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
  	uint32_t ambientID = (((uint32_t)zoneActor->AmbientHue()) << 16) | (((uint32_t)zoneActor->AmbientSaturation()) << 8) | (uint32_t)zoneActor->AmbientBrightness();
  	uint64_t cacheID = (((uint64_t)lmindex.LMCacheID) << 32) | (((uint64_t)ambientID) << 8) | 1;
  
@@ -6996,7 +7169,7 @@ index d5530d1..75c7e9f 100644
  	if (dynamicMover)
  	{
  		// Place mover ID in upper 12 bits (4096 movers). This leaves 20 bits (1 million) for the lightmaps.
-@@ -107,6 +151,8 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
+@@ -107,6 +152,8 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
  	// Collect lights for the lightmap and check if they changed
  
  	int lastStaticUpdate = -100;
@@ -7005,7 +7178,7 @@ index d5530d1..75c7e9f 100644
  	int lastDynamicUpdate = -100;
  	TempDynLightList.clear();
  
-@@ -122,6 +168,10 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
+@@ -122,6 +169,10 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
  				UActor* light = lightlist[lightindex];
  				CheckLight(light);
  				lastStaticUpdate = std::max(lastStaticUpdate, light->Light.LastUpdate);
@@ -7016,7 +7189,51 @@ index d5530d1..75c7e9f 100644
  
  				// Mark the light as visited so the second pass doesn't pick it up
  				light->Light.LightmapCheckCounter = checkCounter;
-@@ -166,7 +216,7 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
+@@ -162,11 +213,50 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
+ 
+ 	bool bRealtimeChanged = false;
+ 	auto& lmtexture = lmtextures[cacheID];
+-	if (!lmtexture || lmtexture->LastStaticUpdate != lastStaticUpdate || lmtexture->LastDynamicUpdate != lastDynamicUpdate)
++
++	// The light has bounced once more since.
++	const int stage = bake ? bake->Stage.load(std::memory_order_acquire) : 0;
++	if (lmtexture && lmtexture->BakeStage != stage && BakeBudget > 0)
++	{
++		BakeBudget -= bake ? bake->Width * bake->Height : 0;
++		lmtexture->LastStaticUpdate = lmtexture->LastSteadyUpdate = -1;
++	}
++
++	// Whether somebody stands between a lamp and this surface
++	static std::vector<const ShapeShadows::Lamp*> shading;
++	shading.clear();
++	if (!dynamicMover && !Shapes.Lamps().empty() && lmindex.LightActors >= 0 && (!levelSurface || !specialLit))
++	{
++		const vec3 facing = normalize(coords.ZAxis);
++		UActor** lightlist = &model->Lights[lmindex.LightActors];
++		for (const ShapeShadows::Lamp& lamp : Shapes.Lamps())
++		{
++			bool here = false;
++			for (int i = 0; lightlist[i] && !here; i++)
++				here = lightlist[i] == lamp.Light;
++			if (!here || (!twoSided && dot(lamp.Light->Location() - coords.Origin, facing) <= 0.0f && levelSurface))
++				continue;
++			for (const ShapeShadows::Mask* body : lamp.Bodies)
++			{
++				if (body->Touches(worldLocation, radius))
++				{
++					shading.push_back(&lamp);
++					break;
++				}
++			}
++		}
++	}
++	const bool shade = !shading.empty() || (lmtexture && lmtexture->Shaded);
++	const int texels = bake ? bake->Width * bake->Height : lmindex.UClamp * lmindex.VClamp;
++	const bool reshade = shade && ShadeBudget > 0;
++	if (reshade)
++		ShadeBudget -= texels;
++
++	if (reshade || !lmtexture || lmtexture->LastStaticUpdate != lastStaticUpdate || lmtexture->LastDynamicUpdate != lastDynamicUpdate)
  	{
  		engine->render->Stats.LightmapsUpdated++;
  
@@ -7025,7 +7242,7 @@ index d5530d1..75c7e9f 100644
  
  		if (!lmtexture || lmtexture->Mip.Width != Builder.Width() || lmtexture->Mip.Height != Builder.Height())
  		{
-@@ -183,8 +233,23 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
+@@ -183,8 +273,23 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
  		}
  		else if (lmtexture->LastStaticUpdate != lastStaticUpdate)
  		{
@@ -7051,16 +7268,22 @@ index d5530d1..75c7e9f 100644
  			Builder.SaveStaticLight(lmtexture->StaticLightColors);
  		}
  		else if (lmtexture->StaticLightColors.size() == Builder.Width() * Builder.Height())
-@@ -192,7 +257,7 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
+@@ -192,7 +297,13 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
  			Builder.LoadStaticLight(lmtexture->StaticLightColors);
  		}
  
 -		Builder.AddDynamicLights(model, lightmapIndex, TempDynLightList);
++		for (const ShapeShadows::Lamp* lamp : shading)
++			Builder.SubtractShadows(model, lightmapIndex, *lamp);
++		lmtexture->Shaded = !shading.empty();
++		lmtexture->BakeStage = stage;
 +		Builder.AddDynamicLights(model, lightmapIndex, TempDynLightList, levelSurface && !twoSided, DynamicShadows::Enabled ? &Shadows : nullptr);
++		if (RichBounce && !TempDynLightList.empty())
++			Builder.AddSurroundings(TempDynLightList, Baker.get(), levelSurface && !twoSided, FrameCounter);
  
  		UnrealMipmap& lmmip = lmtexture->Mip;
  		vec4* dest = (vec4*)lmmip.Data.data();
-@@ -222,6 +287,13 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
+@@ -222,6 +333,13 @@ TextureInfo LightSystem::GetLightmap(UModel* model, int lightmapIndex, const Coo
  	texinfo.Pan = { lmindex.PanX, lmindex.PanY };
  	texinfo.UScale = lmindex.UScale;
  	texinfo.VScale = lmindex.VScale;
@@ -7074,7 +7297,7 @@ index d5530d1..75c7e9f 100644
  	return texinfo;
  }
  
-@@ -376,10 +448,32 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
+@@ -376,10 +494,32 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
  	out.AmbientColor = ambientGlow + hsbtorgb(zoneActor->AmbientHue(), zoneActor->AmbientSaturation(), zoneActor->AmbientBrightness());
  	out.ScaleGlow = actor->ScaleGlow() * 1.5f;
  
@@ -7111,7 +7334,7 @@ index d5530d1..75c7e9f 100644
  	vec3 sphereCenter(boundingSphere.x, boundingSphere.y, boundingSphere.z);
  	float sphereRadius = boundingSphere.w > 0.0f ? boundingSphere.w : 16.0f;
  
-@@ -391,14 +485,26 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
+@@ -391,14 +531,26 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
  	{
  		UActor* Light;
  		float Weight;
@@ -7123,15 +7346,15 @@ index d5530d1..75c7e9f 100644
 -	LightTree.CollectLights(sphereCenter, sphereRadius);
 -	for (UActor* light : LightTree.CollectedLights)
 +	if (actor->TouchingLights.SeenFrame != FrameCounter)
- 	{
--		if (!light || light->LightType() == LT_None || light->bCorona() || light->LightBrightness() == 0)
++	{
 +		actor->TouchingLights.SeenFrame = FrameCounter;
 +		for (auto& seen : actor->TouchingLights.Seen)
 +			seen.Amount += (seen.Target - seen.Amount) * 0.15f;
 +	}
 +
 +	for (const auto& seen : actor->TouchingLights.Seen)
-+	{
+ 	{
+-		if (!light || light->LightType() == LT_None || light->bCorona() || light->LightBrightness() == 0)
 +		UActor* light = seen.Light;
 +		if (!light || light->bDeleteMe() || light->LightType() == LT_None || light->bCorona() || light->LightBrightness() == 0)
 +			continue;
@@ -7141,7 +7364,7 @@ index d5530d1..75c7e9f 100644
  			continue;
  		if (light->bSpecialLit() != actor->bSpecialLit())
  			continue;
-@@ -416,13 +522,14 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
+@@ -416,13 +568,14 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
  		if (distsqr >= 1.0f)
  			continue;
  
@@ -7157,7 +7380,7 @@ index d5530d1..75c7e9f 100644
  		candidateCount++;
  	}
  
-@@ -437,7 +544,7 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
+@@ -437,7 +590,7 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
  		UActor* light = candidates[i].Light;
  		float lightRadius = light->WorldLightRadius();
  		out.Lights[lightIndex].Location = light->Location();
@@ -7167,7 +7390,7 @@ index d5530d1..75c7e9f 100644
  		out.Lights[lightIndex].InvRadiusSquared = invRadius * invRadius;
  		lightIndex++;
 diff --git a/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.cpp b/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.cpp
-index b5afb5c..eb60395 100644
+index b5afb5c..4df99e9 100644
 --- a/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.cpp
 @@ -1,6 +1,9 @@
@@ -7319,7 +7542,7 @@ index b5afb5c..eb60395 100644
  				Effect.Run(light, width, height, WorldLocations(), base, WorldNormal(), Shadow.Pixels(), illuminationmap.data());
  				AddLightContribution(light);
  			}
-@@ -86,14 +172,21 @@ void LightmapBuilder::AddStaticLights(UModel* model, int lightMap)
+@@ -86,20 +172,115 @@ void LightmapBuilder::AddStaticLights(UModel* model, int lightMap)
  	}
  }
  
@@ -7344,7 +7567,101 @@ index b5afb5c..eb60395 100644
  			Effect.Run(light, width, height, WorldLocations(), base, WorldNormal(), Shadow.Pixels(), illuminationmap.data());
  			AddLightContribution(light);
  		}
-@@ -164,6 +257,17 @@ void LightmapBuilder::AddLightContribution(UActor* light)
+ 	}
+ }
+ 
++void LightmapBuilder::SubtractShadows(UModel* model, int lightMap, const ShapeShadows::Lamp& lamp)
++{
++	const LightMapIndex& lmindex = model->LightMap[lightMap];
++	if (lmindex.LightActors < 0)
++		return;
++	UActor** lightlist = &model->Lights[lmindex.LightActors];
++	int index = 0;
++	while (lightlist[index] && lightlist[index] != lamp.Light)
++		index++;
++	if (!lightlist[index])
++		return;
++	if (Bake)
++	{
++		if (!Shadow.Load(*Bake, index))
++			return;
++	}
++	else
++	{
++		Shadow.Load(model, lightMap, index);
++	}
++
++	// What the lamp gives this place, and nobody gets
++	const size_t size = (size_t)width * height;
++	static std::vector<float> taken;
++	taken.resize(size);
++	const float* seen = Shadow.Pixels();
++	bool any = false;
++	for (size_t i = 0; i < size; i++)
++	{
++		taken[i] = 0.0f;
++		if (seen[i] <= 0.0f)
++			continue;
++		float visible = 1.0f;
++		for (const ShapeShadows::Mask* body : lamp.Bodies)
++			visible *= body->Visible(points[i]);
++		taken[i] = seen[i] * (1.0f - visible);
++		any = any || taken[i] > 0.0f;
++	}
++	if (!any)
++		return;
++	Effect.Run(lamp.Light, width, height, WorldLocations(), base, WorldNormal(), taken.data(), illuminationmap.data());
++	const vec3 color = GetLightColor(lamp.Light);
++	for (size_t i = 0; i < size; i++)
++	{
++		if (taken[i] <= 0.0f)
++			continue;
++		vec3& light = lightcolors[i];
++		light.r = std::max(light.r - illuminationmap[i] * color.r, 0.0f);
++		light.g = std::max(light.g - illuminationmap[i] * color.g, 0.0f);
++		light.b = std::max(light.b - illuminationmap[i] * color.b, 0.0f);
++	}
++}
++
++void LightmapBuilder::AddSurroundings(const Array<UActor*>& lights, const LightBaker* baker, bool frontOnly, int frame)
++{
++	if (!baker)
++		return;
++	if (Echoes.size() > 200)
++		Echoes.clear();
++	for (UActor* light : lights)
++	{
++		if (light->LightType() == LT_None || light->LightBrightness() == 0 || (frontOnly && dot(light->Location() - base, normal) <= 0.0f))
++			continue;
++		const float radius = light->WorldLightRadius();
++		if (radius < 30.0f)
++			continue;
++		Echo& echo = Echoes[light];
++		if (echo.Frame != frame)
++		{
++			echo.Frame = frame;
++			echo.Color = baker->Surroundings(light->Location(), radius * 1.2f);
++		}
++		const vec3 color = GetLightColor(light) * echo.Color * 0.9f;
++		if (color.r + color.g + color.b < 0.01f)
++			continue;
++		const vec3 from = light->Location();
++		const float reach = 1.0f / (radius * radius * 1.7f);
++		const size_t size = (size_t)width * height;
++		for (size_t i = 0; i < size; i++)
++		{
++			const vec3 d = points[i] - from;
++			const float part = 1.0f - dot(d, d) * reach;
++			if (part > 0.0f)
++				lightcolors[i] += color * (part * part);
++		}
++	}
++}
++
+ void LightmapBuilder::AddLightContribution(UActor* light)
+ {
+ #if 1
+@@ -164,6 +345,17 @@ void LightmapBuilder::AddLightContribution(UActor* light)
  #endif
  }
  
@@ -7362,7 +7679,7 @@ index b5afb5c..eb60395 100644
  vec3 LightmapBuilder::GetLightColor(UActor* light)
  {
  	constexpr float phaseScale = (1.0f / 255.0f);
-@@ -214,11 +318,7 @@ vec3 LightmapBuilder::GetLightColor(UActor* light)
+@@ -214,11 +406,7 @@ vec3 LightmapBuilder::GetLightColor(UActor* light)
  		UPalette* palette = light->Skin()->Palette();
  		if (palette->Colors.empty())
  			return vec3(0.0f);
@@ -7375,7 +7692,7 @@ index b5afb5c..eb60395 100644
  	}
  	case LT_TexturePaletteLoop:
  	{
-@@ -231,11 +331,7 @@ vec3 LightmapBuilder::GetLightColor(UActor* light)
+@@ -231,11 +419,7 @@ vec3 LightmapBuilder::GetLightColor(UActor* light)
  		UPalette* palette = light->Skin()->Palette();
  		if (palette->Colors.empty())
  			return vec3(0.0f);
@@ -7388,7 +7705,7 @@ index b5afb5c..eb60395 100644
  	}
  	}
  }
-@@ -289,8 +385,9 @@ void LightmapBuilder::CalcWorldLocations(Coords MapCoords, const LightMapIndex&
+@@ -289,8 +473,9 @@ void LightmapBuilder::CalcWorldLocations(Coords MapCoords, const LightMapIndex&
  
  	for (int y = 0; y < height; y++)
  	{
@@ -7401,15 +7718,25 @@ index b5afb5c..eb60395 100644
  		float t1 = (y + 0.5f - uv[1].y) / rightDY;
  		vec3 p0 = mix(p[0], p[2], t0);
 diff --git a/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.h b/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.h
-index 5317438..a09b070 100644
+index 5317438..43269d8 100644
 --- a/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.h
 +++ b/src/SurrealEngine/SurrealEngine/Light/LightmapBuilder.h
-@@ -11,13 +11,24 @@ class UZoneInfo;
+@@ -3,6 +3,8 @@
+ #include "Math/vec.h"
+ #include "LightEffect.h"
+ #include "Shadowmap.h"
++#include "ShapeShadows.h"
++#include <map>
+ 
+ class BspSurface;
+ class LightMapIndex;
+@@ -11,13 +13,30 @@ class UZoneInfo;
  class Coords;
  struct Poly;
  
 +struct LightBakeResult;
 +class DynamicShadows;
++class LightBaker;
 +
  class LightmapBuilder
  {
@@ -7427,12 +7754,17 @@ index 5317438..a09b070 100644
 +	void AddStaticLights(UModel* model, int lightMap, LightSet set = LightSet::All);
 +	void AddDynamicLights(UModel* model, int lightMap, const Array<UActor*>& lights, bool frontOnly, DynamicShadows* shadows = nullptr);
 +
++	// Takes the light of a lamp of the level away where somebody stands in its way
++	void SubtractShadows(UModel* model, int lightMap, const ShapeShadows::Lamp& lamp);
++	// The light a shot or an explosion throws back from the walls around it
++	void AddSurroundings(const Array<UActor*>& lights, const LightBaker* baker, bool frontOnly, int frame);
++
 +	// Lights that look different every frame.
 +	static bool IsAnimated(UActor* light);
  
  	void LoadStaticLight(const Array<vec3>& staticLightColors);
  	void SaveStaticLight(Array<vec3>& staticLightColors);
-@@ -34,6 +45,8 @@ private:
+@@ -34,6 +53,8 @@ private:
  
  	void CalcWorldLocations(Coords MapCoords, const LightMapIndex& lmindex);
  
@@ -7441,6 +7773,14 @@ index 5317438..a09b070 100644
  	void AddLightContribution(UActor* light);
  
  	int width = 0;
+@@ -47,4 +68,7 @@ private:
+ 	Shadowmap Shadow;
+ 	LightEffect Effect;
+ 	Array<float> illuminationmap;
++
++	struct Echo { int Frame = 0; vec3 Color = vec3(0.0f); };
++	std::map<UActor*, Echo> Echoes;
+ };
 diff --git a/src/SurrealEngine/SurrealEngine/Light/Shadowmap.cpp b/src/SurrealEngine/SurrealEngine/Light/Shadowmap.cpp
 index 8f1ace8..d138225 100644
 --- a/src/SurrealEngine/SurrealEngine/Light/Shadowmap.cpp
@@ -7516,6 +7856,405 @@ index 6ca02d5..2d046f4 100644
  
  	int Width() const { return width; }
  	int Height() const { return height; }
+diff --git a/src/SurrealEngine/SurrealEngine/Light/ShapeShadows.cpp b/src/SurrealEngine/SurrealEngine/Light/ShapeShadows.cpp
+new file mode 100644
+index 0000000..45f8fae
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/Light/ShapeShadows.cpp
+@@ -0,0 +1,311 @@
++#include "Precomp.h"
++#include "ShapeShadows.h"
++#include "LightActorTree.h"
++#include "LightSystem.h"
++#include "LightmapBuilder.h"
++#include "Collision/TopLevel/CollisionSystem.h"
++#include "Engine.h"
++#include "Packages/Engine/Actors/Info/ULevelInfo.h"
++#include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
++#include "Packages/Engine/Resources/Level/ULevel.h"
++#include "Packages/Engine/UViewport.h"
++#include <algorithm>
++#include <cmath>
++
++bool ShapeShadows::Enabled = false;
++std::map<UActor*, ShapeShadows::Shape> ShapeShadows::Shapes;
++std::map<UActor*, float> ShapeShadows::Over;
++int ShapeShadows::Frame = 0;
++
++namespace
++{
++	const int S = ShapeShadows::Mask::Size;
++	const float Border = 6.0f;		// room for the soft edge
++
++	void Blur(float* values, int radius)
++	{
++		static float temp[S * S];
++		for (int axis = 0; axis < 2; axis++)
++		{
++			const int step = axis == 0 ? 1 : S;
++			for (int y = 0; y < S; y++)
++			{
++				for (int x = 0; x < S; x++)
++				{
++					const int along = axis == 0 ? x : y;
++					float sum = 0.0f;
++					for (int k = std::max(-radius, -along); k <= std::min(radius, S - 1 - along); k++)
++						sum += values[y * S + x + k * step];
++					temp[y * S + x] = sum / (radius * 2 + 1);
++				}
++			}
++			std::copy(temp, temp + S * S, values);
++		}
++	}
++
++	float Sample(const float* values, float x, float y)
++	{
++		const int ix = (int)x, iy = (int)y;
++		const float u = x - ix, v = y - iy;
++		const float* p = values + iy * S + ix;
++		return (p[0] * (1.0f - u) + p[1] * u) * (1.0f - v) + (p[S] * (1.0f - u) + p[S + 1] * u) * v;
++	}
++}
++
++float ShapeShadows::Mask::Visible(const vec3& point) const
++{
++	const vec3 d = point - Light;
++	const float depth = dot(d, Axis);
++	if (depth <= Distance)
++		return 1.0f;
++	const float x = dot(d, Right) / depth * Scale + S * 0.5f - 0.5f, y = dot(d, Up) / depth * Scale + S * 0.5f - 0.5f;
++	if (!(x >= 0.0f && y >= 0.0f && x < S - 1.001f && y < S - 1.001f))
++		return 1.0f;
++	// The further the wall is behind the body, the softer the edge: lamps are not points.
++	const float soft = std::clamp((depth - Distance) / (Distance * 0.9f + 40.0f), 0.0f, 1.0f);
++	const float cover = Sample(Sharp, x, y) * (1.0f - soft) + Sample(Soft, x, y) * soft;
++	return 1.0f - std::min(cover, 1.0f) * Fade;
++}
++
++bool ShapeShadows::Mask::Touches(const vec3& center, float radius) const
++{
++	const vec3 d = center - Light;
++	const float depth = dot(d, Axis);
++	if (depth + radius <= Distance)
++		return false;
++	const float side = std::sqrt(std::max(dot(d, d) - depth * depth, 0.0f));
++	return side - radius < (depth + radius) * Reach * 1.5f;
++}
++
++void ShapeShadows::Drawn(UActor* actor, const vec3* points, size_t count)
++{
++	Shape& shape = Shapes[actor];
++	shape.Points.assign(points, points + count);
++	shape.Frame = Frame;
++}
++
++float ShapeShadows::TakenOver(UActor* actor)
++{
++	const auto found = Over.find(actor);
++	return found == Over.end() ? 0.0f : found->second;
++}
++
++bool ShapeShadows::Rasterize(Mask& mask, const vec3& light, UActor* body, const std::vector<vec3>& points)
++{
++	const vec3 way = body->Location() - light;
++	const float distance = length(way);
++	if (distance < 12.0f)
++		return false;
++	mask.Light = light;
++	mask.Axis = way * (1.0f / distance);
++	mask.Right = normalize(cross(mask.Axis, std::abs(mask.Axis.z) < 0.9f ? vec3(0.0f, 0.0f, 1.0f) : vec3(0.0f, 1.0f, 0.0f)));
++	mask.Up = cross(mask.Right, mask.Axis);
++	mask.Distance = distance;
++	mask.Fade = 1.0f;
++
++	static std::vector<vec2> flat;
++	flat.resize(points.size());
++	float reach = 0.0f;
++	const float nearest = distance * 0.25f;
++	for (size_t i = 0; i < points.size(); i++)
++	{
++		const vec3 d = points[i] - light;
++		const float depth = std::max(dot(d, mask.Axis), nearest);
++		flat[i] = vec2(dot(d, mask.Right) / depth, dot(d, mask.Up) / depth);
++		reach = std::max(reach, std::max(std::abs(flat[i].x), std::abs(flat[i].y)));
++	}
++	if (!(reach > 0.001f && reach < 6.0f))
++		return false;
++	// In steps, so that the outline does not shift with every move of an arm
++	reach = std::pow(1.12f, std::ceil(std::log(reach) / std::log(1.12f)));
++	mask.Reach = reach;
++	mask.Scale = (S * 0.5f - Border) / reach;
++
++	std::fill(mask.Sharp, mask.Sharp + S * S, 0.0f);
++	for (size_t i = 0; i + 2 < flat.size(); i += 3)
++	{
++		float x[3], y[3];
++		for (int j = 0; j < 3; j++)
++		{
++			x[j] = flat[i + j].x * mask.Scale + S * 0.5f;
++			y[j] = flat[i + j].y * mask.Scale + S * 0.5f;
++		}
++		const float area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
++		if (!(std::abs(area) > 0.0001f))
++			continue;
++		if (area < 0.0f)
++		{
++			std::swap(x[1], x[2]);
++			std::swap(y[1], y[2]);
++		}
++		const int x0 = std::max((int)std::floor(std::min({ x[0], x[1], x[2] })), 1), x1 = std::min((int)std::ceil(std::max({ x[0], x[1], x[2] })), S - 2);
++		const int y0 = std::max((int)std::floor(std::min({ y[0], y[1], y[2] })), 1), y1 = std::min((int)std::ceil(std::max({ y[0], y[1], y[2] })), S - 2);
++		for (int py = y0; py <= y1; py++)
++		{
++			for (int px = x0; px <= x1; px++)
++			{
++				if (mask.Sharp[py * S + px] > 0.0f)
++					continue;
++				const float cx = px + 0.5f, cy = py + 0.5f;
++				bool inside = true;
++				for (int e = 0; e < 3 && inside; e++)
++				{
++					const int n = (e + 1) % 3;
++					const float ex = x[n] - x[e], ey = y[n] - y[e];
++					inside = ex * (cy - y[e]) - ey * (cx - x[e]) >= -0.5f * (std::abs(ex) + std::abs(ey));
++				}
++				if (inside)
++					mask.Sharp[py * S + px] = 1.0f;
++			}
++		}
++	}
++	std::copy(mask.Sharp, mask.Sharp + S * S, mask.Soft);
++	Blur(mask.Sharp, 1);
++	Blur(mask.Soft, 2);
++	Blur(mask.Soft, 3);
++	return true;
++}
++
++const ShapeShadows::Mask* ShapeShadows::Outline(UActor* light, UActor* body)
++{
++	const auto shape = Shapes.find(body);
++	if (shape == Shapes.end() || Frame - shape->second.Frame > 2 || shape->second.Points.empty())
++		return nullptr;
++	const std::pair<UActor*, UActor*> key(light, body);
++	auto made = MaskFrames.find(key);
++	if (made != MaskFrames.end() && made->second == Frame)
++		return Masks[key].get();
++	std::unique_ptr<Mask>& mask = Masks[key];
++	if (!mask)
++		mask = std::make_unique<Mask>();
++	MaskFrames[key] = Frame;
++	if (!Rasterize(*mask, light->Location(), body, shape->second.Points))
++		mask.reset();
++	return mask.get();
++}
++
++void ShapeShadows::BeginFrame(ULevel* level, LightActorTree& tree, int frame)
++{
++	const bool fresh = Level != level;
++	Level = level;
++	if (fresh)
++	{
++		Shapes.clear();
++		Over.clear();
++		Pairs.clear();
++		Masks.clear();
++		MaskFrames.clear();
++	}
++	Frame = frame;
++	LampList.clear();
++	for (auto it = Shapes.begin(); it != Shapes.end();)
++		it = Frame - it->second.Frame > 30 ? Shapes.erase(it) : std::next(it);
++	for (auto it = MaskFrames.begin(); it != MaskFrames.end();)
++	{
++		if (Frame - it->second > 30)
++		{
++			Masks.erase(it->first);
++			it = MaskFrames.erase(it);
++		}
++		else
++		{
++			++it;
++		}
++	}
++	if (!Enabled || !level)
++	{
++		Over.clear();
++		Pairs.clear();
++		return;
++	}
++
++	// Who is close enough to look at
++	const vec3 eye = engine->CameraLocation;
++	std::vector<std::pair<float, UActor*>> bodies;
++	for (const auto& entry : Shapes)
++	{
++		UActor* actor = entry.first;
++		if (Frame - entry.second.Frame > 2 || !UObject::TryCast<UPawn>(actor) || actor->bDeleteMe() || actor->bHidden())
++			continue;
++		const vec3 d = actor->Location() - eye;
++		if (dot(d, d) < 1600.0f * 1600.0f)
++			bodies.push_back({ dot(d, d), actor });
++	}
++	std::sort(bodies.begin(), bodies.end());
++	if (bodies.size() > 7)
++		bodies.resize(7);
++
++	// The lamps that light each of them most. Mappers build one bright spot out of several dim lamps,
++	// so it takes a few before a shadow shows; those further away make do with less.
++	int rank = 0;
++	for (auto& pair : Pairs)
++		pair.second.Wanted = false;
++	for (const auto& entry : bodies)
++	{
++		UActor* body = entry.second;
++		const vec3 at = body->Location();
++		tree.CollectLights(at, 20.0f);
++		std::vector<std::pair<float, UActor*>> best;
++		const size_t most = rank < 2 ? 6 : rank < 4 ? 4 : 2;
++		rank++;
++		for (UActor* light : tree.CollectedLights)
++		{
++			if (!light || light->bCorona() || light->bSpecialLit() || light->LightType() == LT_None || (!light->bStatic() && !light->bNoDelete()) || light->LightEffect() == LE_NonIncidence || light->LightEffect() == LE_Cylinder)
++				continue;
++			const float radius = light->WorldLightRadius();
++			const vec3 d = light->Location() - at;
++			const float part = dot(d, d) / (radius * radius);
++			if (radius <= 0.0f || part >= 0.95f || dot(d, d) < 30.0f * 30.0f)
++				continue;
++			const float weight = light->LightBrightness() / 255.0f * VertexLight::LightDistanceFalloff(part);
++			if (weight < 0.03f)
++				continue;
++			best.push_back({ weight, light });
++		}
++		std::sort(best.begin(), best.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
++		size_t used = 0;
++		for (const auto& lamp : best)
++		{
++			UActor* light = lamp.second;
++			if (used >= most || lamp.first < best[0].first * 0.2f)
++				break;
++			if (level->Collision.TraceAnyHit(light->Location(), at, body, false, true, true))
++				continue;
++			used++;
++			Pairs[{ light, body }].Wanted = true;
++		}
++	}
++
++	// They come and go softly.
++	static double before = 0.0;
++	const double now = level->Actors.size() > 0 && engine->LevelInfo ? engine->LevelInfo->TimeSeconds() : 0.0;
++	const float elapsed = std::clamp((float)(now - before), 0.0f, 0.1f);
++	before = now;
++	Over.clear();
++	for (auto it = Pairs.begin(); it != Pairs.end();)
++	{
++		Pair& pair = it->second;
++		pair.Fade = std::clamp(pair.Fade + (pair.Wanted ? elapsed * 5.0f : -elapsed * 5.0f), 0.0f, 1.0f);
++		const bool known = Shapes.count(it->first.second) != 0;
++		if ((!pair.Wanted && pair.Fade <= 0.0f) || !known)
++		{
++			it = Pairs.erase(it);
++			continue;
++		}
++		if (const Mask* mask = Outline(it->first.first, it->first.second); mask && pair.Fade > 0.0f)
++		{
++			const_cast<Mask*>(mask)->Fade = pair.Fade;
++			Over[it->first.second] = std::max(Over[it->first.second], pair.Fade);
++			Lamp* lamp = nullptr;
++			for (Lamp& other : LampList)
++				lamp = other.Light == it->first.first ? &other : lamp;
++			if (!lamp)
++			{
++				LampList.push_back({ it->first.first, {} });
++				lamp = &LampList.back();
++			}
++			lamp->Bodies.push_back(mask);
++		}
++		++it;
++	}
++}
+diff --git a/src/SurrealEngine/SurrealEngine/Light/ShapeShadows.h b/src/SurrealEngine/SurrealEngine/Light/ShapeShadows.h
+new file mode 100644
+index 0000000..b0dad3a
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/Light/ShapeShadows.h
+@@ -0,0 +1,76 @@
++#pragma once
++
++#include "Math/vec.h"
++#include <map>
++#include <memory>
++#include <vector>
++
++class LightActorTree;
++class UActor;
++class ULevel;
++
++// Shadows with the shape of who throws them. The triangles a creature was drawn with are seen from
++// the light, and that outline is what stays dark behind it. DynamicShadows uses it for shots and
++// explosions; here it is also done for the lamps and torches of the level, which know only the walls.
++class ShapeShadows
++{
++public:
++	static bool Enabled;		// for the lamps of the level
++
++	// The outline of one body as one light sees it
++	struct Mask
++	{
++		enum { Size = 64 };
++		vec3 Light, Axis, Right, Up;
++		float Scale = 0.0f;			// from slopes to texels
++		float Distance = 0.0f;		// of the body
++		float Reach = 0.0f;			// half the size, as a slope
++		float Fade = 1.0f;
++		float Sharp[Size * Size], Soft[Size * Size];
++
++		// How much light gets past the body to this place
++		float Visible(const vec3& point) const;
++		// Whether any of the shadow can fall into this ball
++		bool Touches(const vec3& center, float radius) const;
++	};
++
++	// Takes over what was drawn in the last picture
++	static void Drawn(UActor* actor, const vec3* points, size_t count);
++
++	void BeginFrame(ULevel* level, LightActorTree& tree, int frame);
++	// The body as the light sees it, made once per frame. Null when it was not drawn lately.
++	const Mask* Outline(UActor* light, UActor* body);
++
++	// The shadows that a lamp of the level throws just now
++	struct Lamp
++	{
++		UActor* Light = nullptr;
++		std::vector<const Mask*> Bodies;
++	};
++	const std::vector<Lamp>& Lamps() const { return LampList; }
++	// How far lamps have taken over from the round shadow under somebody, 0 to 1
++	static float TakenOver(UActor* actor);
++
++private:
++	struct Shape
++	{
++		std::vector<vec3> Points;
++		int Frame = 0;
++	};
++	struct Pair
++	{
++		float Fade = 0.0f;
++		bool Wanted = false;
++	};
++	static std::map<UActor*, Shape> Shapes;
++	static std::map<UActor*, float> Over;
++	static int Frame;
++
++	bool Rasterize(Mask& mask, const vec3& light, UActor* body, const std::vector<vec3>& points);
++
++	std::map<std::pair<UActor*, UActor*>, std::unique_ptr<Mask>> Masks;
++	std::map<std::pair<UActor*, UActor*>, int> MaskFrames;
++	std::map<std::pair<UActor*, UActor*>, Pair> Pairs;
++	std::vector<Lamp> LampList;
++	ULevel* Level = nullptr;
++};
 diff --git a/src/SurrealEngine/SurrealEngine/Math/FrustumPlanes.h b/src/SurrealEngine/SurrealEngine/Math/FrustumPlanes.h
 index e55297c..1cfafae 100644
 --- a/src/SurrealEngine/SurrealEngine/Math/FrustumPlanes.h
@@ -15039,21 +15778,22 @@ index e4ee00a..c1fb2c4 100644
  
  			if (engine->LaunchInfo.IsDeusEx())
 diff --git a/src/SurrealEngine/SurrealEngine/Render/VisibleFrame.cpp b/src/SurrealEngine/SurrealEngine/Render/VisibleFrame.cpp
-index 5c7a915..92ec586 100644
+index 5c7a915..bb9189c 100644
 --- a/src/SurrealEngine/SurrealEngine/Render/VisibleFrame.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Render/VisibleFrame.cpp
-@@ -2,6 +2,10 @@
+@@ -2,6 +2,11 @@
  #include "Precomp.h"
  #include "VisibleFrame.h"
  #include "VisibleCorona.h"
 +#include "VisibleShadow.h"
++#include "Light/ShapeShadows.h"
 +#include "Light/LightmapBuilder.h"
 +#include "Collision/TopLevel/CollisionSystem.h"
 +#include <map>
  #include "RenderSubsystem.h"
  #include "RenderDevice/RenderDevice.h"
  #include "Packages/Engine/UViewport.h"
-@@ -9,6 +13,7 @@
+@@ -9,6 +14,7 @@
  #include "Packages/Engine/Actors/Info/UWarpZoneInfo.h"
  #include "Packages/Engine/Actors/Info/USkyZoneInfo.h"
  #include "Packages/Engine/Actors/Info/ULevelInfo.h"
@@ -15061,7 +15801,7 @@ index 5c7a915..92ec586 100644
  #include "Packages/Extension/Windows/TabGroup/URootWindow.h"
  
  void VisibleFrame::Process(const vec3& location, const mat4& worldToView, const Coords& viewRotation, bool mirrorFlag, int portalDepth, const Array<PortalSpan>& portalSpans, const vec4& portalPlane)
-@@ -20,12 +25,12 @@ void VisibleFrame::Process(const vec3& location, const mat4& worldToView, const
+@@ -20,12 +26,12 @@ void VisibleFrame::Process(const vec3& location, const mat4& worldToView, const
  	MirrorFlag = mirrorFlag;
  	PortalDepth = portalDepth;
  
@@ -15076,7 +15816,7 @@ index 5c7a915..92ec586 100644
  
  	ViewLocation = vec4(location, 1.0f);
  	ViewZone = FindZoneAt(location);
-@@ -41,7 +46,7 @@ void VisibleFrame::Process(const vec3& location, const mat4& worldToView, const
+@@ -41,7 +47,7 @@ void VisibleFrame::Process(const vec3& location, const mat4& worldToView, const
  	ProcessNode(&engine->Level->Model->Nodes[0]);
  }
  
@@ -15085,7 +15825,7 @@ index 5c7a915..92ec586 100644
  {
  	Frame.XB = engine->viewport->ViewportX();
  	Frame.YB = engine->viewport->ViewportY();
-@@ -98,6 +103,11 @@ void VisibleFrame::SetupSceneFrame(const mat4& worldToView)
+@@ -98,6 +104,11 @@ void VisibleFrame::SetupSceneFrame(const mat4& worldToView)
  	float RFX2 = 2.0f * RProjZ / Frame.FX;
  	float RFY2 = 2.0f * RProjZ * Aspect / Frame.FY;
  	Frame.Projection = mat4::frustum(-RProjZ, RProjZ, -Aspect * RProjZ, Aspect * RProjZ, 1.0f, 32768.0f, handedness::left, clipzrange::zero_positive_w);
@@ -15097,7 +15837,7 @@ index 5c7a915..92ec586 100644
  }
  
  void VisibleFrame::ProcessNode(BspNode* node)
-@@ -269,7 +279,7 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
+@@ -269,7 +280,7 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
  			Array<PortalSpan> spans = Clipper.CheckPortal(points, numverts);
  			if (!spans.empty())
  			{
@@ -15106,7 +15846,7 @@ index 5c7a915..92ec586 100644
  				{
  					if (!p.WarpZone && !p.SkyZone) // To do: how do we best merge mirrors using the same plane?
  					{
-@@ -277,7 +287,7 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
+@@ -277,7 +288,7 @@ void VisibleFrame::ProcessNodeSurface(BspNode* node, bool front)
  						p.Spans.insert(p.Spans.end(), spans.begin(), spans.end());
  						return;
  					}
@@ -15115,7 +15855,7 @@ index 5c7a915..92ec586 100644
  
  				VisiblePortal portal;
  				portal.Nodes.push_back(info);
-@@ -350,8 +360,12 @@ void VisibleFrame::Draw()
+@@ -350,8 +361,12 @@ void VisibleFrame::Draw()
  	DrawPortals();
  	DrawOpaqueNodes();
  	DrawOpaqueActors();
@@ -15128,13 +15868,13 @@ index 5c7a915..92ec586 100644
  	// DrawPortalClipSpans(); // For debugging where portals got clipped
  }
  
-@@ -409,8 +423,114 @@ void VisibleFrame::DrawOpaqueNodes()
+@@ -409,8 +424,131 @@ void VisibleFrame::DrawOpaqueNodes()
  void VisibleFrame::DrawOpaqueActors()
  {
  	Device->SetSceneNode(&Frame);
 +
 +	// Skies, mirrors and portals do without shadows; the recording is shared by all frames.
-+	const bool shadows = PortalDepth == 0 && Device->ModelShadows;
++	const bool shadows = PortalDepth == 0 && (Device->ModelShadows || ShapeShadows::Enabled);
 +	VisibleShadow::BeginFrame();
  	for (VisibleActor& actor : Actors)
 +	{
@@ -15144,6 +15884,8 @@ index 5c7a915..92ec586 100644
 +		VisibleShadow::EndActor();
 +	}
 +	if (shadows)
++		VisibleShadow::Remember();
++	if (shadows && Device->ModelShadows)
 +		VisibleShadow::Draw(this);
 +}
 +
@@ -15174,10 +15916,25 @@ index 5c7a915..92ec586 100644
 +		for (const VisibleTranslucent& translucent : Translucents)
 +			water = water || (!translucent.Actor.Actor && translucent.Node.IsWater());
 +	}
++	bool shiny = false;
++	if (Device->ShinyFloors && PortalDepth == 0)
++	{
++		for (const VisibleNode& node : OpaqueNodes)
++			shiny = shiny || node.Shine() > 0.0f;
++	}
 +	if (Device->LightShafts)
 +		FindLamps();
 +	engine->Level->Light.UpdateFog(ViewLocation.xyz(), Device);
-+	Device->EndOpaque(&Frame, sky.data(), (int)sky.size(), water);
++	Device->EndOpaque(&Frame, sky.data(), (int)sky.size(), water || shiny);
++
++	if (shiny && Device->PictureCopied())
++	{
++		for (VisibleNode& node : OpaqueNodes)
++		{
++			if (const float shine = node.Shine(); shine > 0.0f)
++				node.Draw(this, shine);
++		}
++	}
 +}
 +
 +// The few lamps in view that are strong enough for beams. They fade in and out, or the glow would
@@ -15243,7 +16000,7 @@ index 5c7a915..92ec586 100644
  }
  
  void VisibleFrame::DrawTranslucent()
-@@ -444,9 +564,31 @@ void VisibleFrame::DrawPortals()
+@@ -444,9 +582,31 @@ void VisibleFrame::DrawPortals()
  				Coords::Location(portal.SkyZone->Location()).ToMatrix();
  
  			VisibleFrame skyframe;
@@ -15275,7 +16032,7 @@ index 5c7a915..92ec586 100644
  		}
  		else if (portal.WarpZone)
  		{
-@@ -475,13 +617,18 @@ void VisibleFrame::DrawPortals()
+@@ -475,13 +635,18 @@ void VisibleFrame::DrawPortals()
  			UModel* model = engine->Level->Model;
  			const BspSurface& surface = model->Surfaces[portal.Nodes.front().Node->Surf];
  			vec3 v = model->Points[surface.pBase];
@@ -15484,10 +16241,10 @@ index 47b4c1f..42c9390 100644
  		frame->Device->DrawGouraudPolygon(texinfo, vertices, 3, renderflags);
  	}
 diff --git a/src/SurrealEngine/SurrealEngine/Render/VisibleNode.cpp b/src/SurrealEngine/SurrealEngine/Render/VisibleNode.cpp
-index 6966498..8ec9b1f 100644
+index 6966498..c2dcf94 100644
 --- a/src/SurrealEngine/SurrealEngine/Render/VisibleNode.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Render/VisibleNode.cpp
-@@ -2,6 +2,8 @@
+@@ -2,15 +2,86 @@
  #include "Precomp.h"
  #include "VisibleNode.h"
  #include "VisibleDecal.h"
@@ -15496,10 +16253,17 @@ index 6966498..8ec9b1f 100644
  #include "RenderSubsystem.h"
  #include "Engine.h"
  #include "Packages/Engine/Resources/Level/ULevel.h"
-@@ -10,6 +12,22 @@
+ #include "Packages/Engine/Resources/Level/UModel.h"
+ #include "Packages/Engine/Actors/Info/UZoneInfo.h"
  #include "Packages/Engine/Actors/Info/ULevelInfo.h"
++#include "Package/Package.h"
++#include "Packages/Engine/Resources/Textures/UTexture.h"
  #include "Math/hsb.h"
++#include <algorithm>
++#include <cctype>
++#include <map>
  
+-void VisibleNode::Draw(VisibleFrame* frame)
 +// The surface between air and water. Lava keeps its own look.
 +bool VisibleNode::IsWater() const
 +{
@@ -15516,10 +16280,59 @@ index 6966498..8ec9b1f 100644
 +	return std::abs(Node->PlaneZ) > 0.9f && UObject::TryCast<UWaterTexture>(engine->Level->Model->Surfaces[Node->Surf].Material);
 +}
 +
- void VisibleNode::Draw(VisibleFrame* frame)
++// No texture says that it is polished. The game keeps them in packages by place and in groups by use,
++// though, and it is the ships, the palaces and the tiled halls that have such floors.
++static float Polish(UTexture* texture)
++{
++	static std::map<UTexture*, float> known;
++	const auto found = known.find(texture);
++	if (found != known.end())
++		return found->second;
++	const auto lower = [](std::string text) { for (char& c : text) c = (char)std::tolower((unsigned char)c); return text; };
++	const std::string package = texture->package ? lower(texture->package->GetPackageName().ToString()) : "";
++	const std::string group = texture->Outer() ? lower(texture->Outer()->Name.ToString()) : "";
++	const std::string name = lower(texture->Name.ToString());
++	struct Place { const char* Package; float Shine; };
++	static const Place places[] = { { "starship", 0.42f }, { "skaarj", 0.40f }, { "playrshp", 0.36f }, { "skycity", 0.42f }, { "queen", 0.30f }, { "genin", 0.40f },
++		{ "uttech1", 0.40f }, { "uttech2", 0.40f }, { "uttech3", 0.40f }, { "shanechurch", 0.34f }, { "nalicast", 0.20f }, { "eol", 0.34f }, { "genwarp", 0.40f }, { "sgtech1", 0.36f } };
++	float shine = 0.0f;
++	for (const Place& place : places)
++	{
++		if (package == place.Package)
++			shine = place.Shine;
++	}
++	for (const char* word : { "marb", "tile", "chrome", "polish", "mirror", "glass", "shiny" })
++	{
++		if (name.find(word) != std::string::npos || group.find(word) != std::string::npos)
++			shine = std::max(shine, 0.55f);
++	}
++	for (const char* word : { "dirt", "grass", "rock", "sand", "wood", "carpet", "rug", "cloth", "mud", "lava", "earth", "ground" })
++	{
++		if (name.find(word) != std::string::npos || group.find(word) != std::string::npos)
++			shine = 0.0f;
++	}
++	known[texture] = shine;
++	return shine;
++}
++
++float VisibleNode::Shine() const
++{
++	if ((PolyFlags & (PF_Translucent | PF_Modulated | PF_Masked | PF_Mirrored | PF_FakeBackdrop | PF_Invisible | PF_Unlit)) || Node->Surf < 0)
++		return 0.0f;
++	if ((Front ? Node->PlaneZ : -Node->PlaneZ) < 0.85f)
++		return 0.0f;
++	UTexture* texture = engine->Level->Model->Surfaces[Node->Surf].Material;
++	if (!texture)
++		return 0.0f;
++	const float shine = Polish(texture);
++	return shine > 0.0f && !engine->GetZoneActor(Front ? Node->Zone0 : Node->Zone1)->bWaterZone() ? shine : 0.0f;
++}
++
++void VisibleNode::Draw(VisibleFrame* frame, float shine)
  {
  	UModel* model = engine->Level->Model;
-@@ -95,7 +113,36 @@ void VisibleNode::Draw(VisibleFrame* frame)
+ 	BspSurface& surface = model->Surfaces[Node->Surf];
+@@ -95,7 +166,42 @@ void VisibleNode::Draw(VisibleFrame* frame)
  	// Lights that reach this surface, for live level lighting where every lightmapped polygon
  	// needs its own list. The centre and radius come from the polygon itself so the query only
  	// sees lights that can matter.
@@ -15530,6 +16343,12 @@ index 6966498..8ec9b1f 100644
 +		surfaceinfo.WaterFromBelow = engine->GetZoneActor(Front ? Node->Zone0 : Node->Zone1)->bWaterZone();
 +		surfaceinfo.WaterTime = engine->LevelInfo->TimeSeconds();
 +		surfaceinfo.WaterTint = LightSystem::AverageColor(surface.Material);
++		surfaceinfo.WaterNormal = vec3(Node->PlaneX, Node->PlaneY, Node->PlaneZ);
++	}
++
++	if (shine > 0.0f)
++	{
++		surfaceinfo.Shine = shine;
 +		surfaceinfo.WaterNormal = vec3(Node->PlaneX, Node->PlaneY, Node->PlaneZ);
 +	}
 +
@@ -15557,30 +16376,39 @@ index 6966498..8ec9b1f 100644
  	{
  		vec3 aabbMin = points[0];
  		vec3 aabbMax = points[0];
-@@ -136,4 +183,5 @@ void VisibleNode::Draw(VisibleFrame* frame)
+@@ -133,7 +239,10 @@ void VisibleNode::Draw(VisibleFrame* frame)
+ 
+ 	frame->Device->DrawComplexSurface(surfaceinfo, facet);
+ 	engine->render->Stats.Surfaces++;
++	if (shine > 0.0f)
++		return;		// the marks on it are in the picture already
  
  	VisibleDecal decal;
  	decal.DrawDecals(frame, Node);
 +	LevelMarks::Draw(frame, Node);
  }
 diff --git a/src/SurrealEngine/SurrealEngine/Render/VisibleNode.h b/src/SurrealEngine/SurrealEngine/Render/VisibleNode.h
-index 7602c77..49139db 100644
+index 7602c77..aa7ade9 100644
 --- a/src/SurrealEngine/SurrealEngine/Render/VisibleNode.h
 +++ b/src/SurrealEngine/SurrealEngine/Render/VisibleNode.h
-@@ -7,6 +7,7 @@ class VisibleNode
+@@ -6,7 +6,10 @@ class BspNode;
+ class VisibleNode
  {
  public:
- 	void Draw(VisibleFrame* frame);
+-	void Draw(VisibleFrame* frame);
++	void Draw(VisibleFrame* frame, float shine = 0.0f);
 +	bool IsWater() const;
++	// How much of the room is mirrored in it, 0 for anything but a polished floor
++	float Shine() const;
  
  	BspNode* Node = nullptr;
  	bool Front = false;
 diff --git a/src/SurrealEngine/SurrealEngine/Render/VisibleShadow.cpp b/src/SurrealEngine/SurrealEngine/Render/VisibleShadow.cpp
 new file mode 100644
-index 0000000..da592d4
+index 0000000..6a3604c
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/Render/VisibleShadow.cpp
-@@ -0,0 +1,382 @@
+@@ -0,0 +1,392 @@
 +
 +#include "Precomp.h"
 +#include "VisibleShadow.h"
@@ -15594,6 +16422,7 @@ index 0000000..da592d4
 +#include "Packages/Engine/Resources/Level/UModel.h"
 +#include "Packages/Engine/Resources/Textures/UTexture.h"
 +#include "Engine.h"
++#include "Light/ShapeShadows.h"
 +#include <map>
 +#include <memory>
 +
@@ -15888,6 +16717,15 @@ index 0000000..da592d4
 +		Casters.pop_back();
 +}
 +
++void VisibleShadow::Remember()
++{
++	for (const Caster& caster : Casters)
++	{
++		if (UObject::TryCast<UPawn>(caster.Actor))
++			ShapeShadows::Drawn(caster.Actor, &Points[caster.Start], caster.Count);
++	}
++}
++
 +void VisibleShadow::Draw(VisibleFrame* frame)
 +{
 +	UModel* model = engine->Level->Model;
@@ -15921,7 +16759,7 @@ index 0000000..da592d4
 +		// Fades out with height above the floor and with distance from the player.
 +		const float height = std::max(floor - caster.Actor->CollisionHeight() * 1.4f, 0.0f);
 +		const float distance = std::sqrt(caster.DistSqr) / MaxViewDistance;
-+		const float strength = light.Strength * std::max(1.0f - height / (MaxDrop * 0.8f), 0.0f) * std::min((1.0f - distance) * 4.0f, 1.0f);
++		const float strength = light.Strength * std::max(1.0f - height / (MaxDrop * 0.8f), 0.0f) * std::min((1.0f - distance) * 4.0f, 1.0f) * (1.0f - 0.7f * ShapeShadows::TakenOver(caster.Actor));
 +		if (strength < 0.03f)
 +			continue;
 +
@@ -15965,10 +16803,10 @@ index 0000000..da592d4
 +}
 diff --git a/src/SurrealEngine/SurrealEngine/Render/VisibleShadow.h b/src/SurrealEngine/SurrealEngine/Render/VisibleShadow.h
 new file mode 100644
-index 0000000..89bcd89
+index 0000000..7383826
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/Render/VisibleShadow.h
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,44 @@
 +#pragma once
 +
 +#include "Math/vec.h"
@@ -15999,6 +16837,8 @@ index 0000000..89bcd89
 +	}
 +	static void EndActor();
 +	static void Draw(VisibleFrame* frame);
++	// Hands the shapes on to the lights, which use them in the next picture
++	static void Remember();
 +
 +private:
 +	struct Caster
@@ -16039,7 +16879,7 @@ index c6813d0..35a42cc 100644
  	float UScale = 0.0f;
  	float VScale = 0.0f;
 diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11FileResource.cpp b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11FileResource.cpp
-index 9ef6f37..4063dea 100644
+index 9ef6f37..aa97bd6 100644
 --- a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11FileResource.cpp
 +++ b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11FileResource.cpp
 @@ -69,6 +69,7 @@ std::string D3D11FileResource::readAllText(const std::string& filename)
@@ -16367,7 +17207,7 @@ index 9ef6f37..4063dea 100644
  				return output;
  			}
  		)";
-@@ -1214,6 +1413,564 @@ std::string D3D11FileResource::readAllText(const std::string& filename)
+@@ -1214,6 +1413,638 @@ std::string D3D11FileResource::readAllText(const std::string& filename)
  			}
  		)";
  	}
@@ -16741,7 +17581,7 @@ index 9ef6f37..4063dea 100644
 +				float4 PackShadowWorld[8];
 +				float4 PackProbe[3];
 +				float4 PackStyle;
-+				float4 WaterParams;	// x = time, y = 1 when seen from below
++				float4 WaterParams;	// x = time, y = 1 when seen from below, z = 1 for a polished floor, w = how polished
 +				float4 WaterTint;
 +				float4 WaterNormal;	// world space
 +				float4 View;		// xy = projection scale, zw = scene size
@@ -16792,12 +17632,63 @@ index 9ef6f37..4063dea 100644
 +				return slope;
 +			}
 +
++			// Follows a line through the picture until it meets something. The picture there, how sure
++			// that is, and how far away it was.
++			float4 follow(float3 from, float3 ray, out float way)
++			{
++				float travelled = 4.0 + from.z * 0.012;
++				float before = 0.0;
++				way = 0.0;
++				for (int i = 0; i < 30; i++)
++				{
++					float3 at = from + ray * travelled;
++					if (at.z < 2.0)
++						break;
++					float2 q = pixelOf(at);
++					if (q.x < Port.x || q.y < Port.y || q.x >= Port.x + Port.z || q.y >= Port.y + Port.w)
++						break;
++					float there = depthAt(q);
++					bool sky = there >= SkyDepth && travelled > 500.0;
++					if (sky || (at.z > there && at.z - there < (travelled - before) * 1.5 + 12.0))
++					{
++						if (!sky)
++						{
++							float lo = before, hi = travelled;
++							for (int j = 0; j < 5; j++)
++							{
++								float middle = (lo + hi) * 0.5;
++								float3 m = from + ray * middle;
++								if (m.z > depthAt(pixelOf(m))) hi = middle; else lo = middle;
++							}
++							travelled = hi;
++							q = pixelOf(from + ray * hi);
++						}
++						way = travelled;
++						// The further it is away, the more a floor blurs it.
++						float r = clamp(travelled * 0.022, 0.0, 7.0) * Port.w / 1080.0;
++						float3 seen = sceneColor.SampleLevel(clampSampler, q / View.zw, 0).rgb * 2.0;
++						seen += sceneColor.SampleLevel(clampSampler, (q + float2(r, r * 0.4)) / View.zw, 0).rgb;
++						seen += sceneColor.SampleLevel(clampSampler, (q + float2(-r, -r * 0.4)) / View.zw, 0).rgb;
++						seen += sceneColor.SampleLevel(clampSampler, (q + float2(-r * 0.4, r)) / View.zw, 0).rgb;
++						seen += sceneColor.SampleLevel(clampSampler, (q + float2(r * 0.4, -r)) / View.zw, 0).rgb;
++						float2 rim = min(q - Port.xy, Port.xy + Port.zw - q) / (Port.zw * 0.10);
++						return float4(seen / 6.0, saturate(min(rim.x, rim.y)));
++					}
++					before = travelled;
++					travelled = travelled * 1.19 + 2.5;
++				}
++				return float4(0.0, 0.0, 0.0, 0.0);
++			}
++
 +			Output main(Input input)
 +			{
 +				Output output;
 +				float2 uvDx = ddx(input.texCoord), uvDy = ddy(input.texCoord);
 +				float4 paint = tex.SampleGrad(samplerTex, input.texCoord, uvDx, uvDy);
 +				paint.rgb = saturate((paint.rgb - 3.1 / 255.0) / (1.0 - 3.1 / 255.0));
++
++				float grain = dot(paint.rgb, float3(0.3, 0.59, 0.11));
++				float2 slant = float2(ddx(grain), ddy(grain));
 +
 +				float3 light = float3(1.0, 1.0, 1.0);
 +				if ((input.flags & 1) != 0)
@@ -16807,6 +17698,29 @@ index 9ef6f37..4063dea 100644
 +
 +				float distance = length(input.viewPos);
 +				float3 viewDir = input.viewPos / max(distance, 0.001);
++				if (WaterParams.z > 0.5)
++				{
++					// A floor that somebody polishes: the picture stays, and the room is mirrored in it.
++					float3 plate = mul((float3x3)ObjectToView, WaterNormal.xyz);
++					if (dot(plate, viewDir) > 0.0)
++						plate = -plate;
++					float3 own = sceneColor.SampleLevel(clampSampler, input.pos.xy / View.zw, 0).rgb;
++					// The pattern of the floor is felt a little.
++					float3 up = normalize(plate + float3(clamp(slant.x, -0.2, 0.2), -clamp(slant.y, -0.2, 0.2), 0.0) * 0.10);
++					float3 bounce = reflect(viewDir, up);
++					if (dot(bounce, plate) < 0.02)
++						bounce = normalize(bounce + plate * (0.02 - dot(bounce, plate)));
++					float way;
++					float4 room = follow(input.viewPos, bounce, way);
++					float steep = saturate(-dot(plate, viewDir));
++					float gloss = WaterParams.w * (0.30 + 0.70 * pow(1.0 - steep, 2.5)) * lerp(0.6, 1.1, saturate(grain * 1.8));
++					gloss *= room.a * saturate(1.5 - distance / 2000.0) * saturate(1.3 - way / 2600.0);
++					output.outColor = float4(saturate(own * (1.0 - gloss * 0.55) + room.rgb * gloss), 1.0);
++					output.outHitIndex = input.hitIndex;
++					output.outNormal = float4(plate * 0.5 + 0.5, 1.0);
++					return output;
++				}
++
 +				float time = WaterParams.x;
 +				bool below = WaterParams.y > 0.5;
 +
@@ -16933,7 +17847,7 @@ index 9ef6f37..4063dea 100644
  	return {};
  }
 diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp
-index db734a1..f721185 100644
+index db734a1..342e23f 100644
 --- a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp
 +++ b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.cpp
 @@ -1,6 +1,7 @@
@@ -17441,9 +18355,9 @@ index db734a1..f721185 100644
 +}
 +
 +// Everything solid is drawn, glass, water and fire are not yet.
-+void D3D11RenderDevice::EndOpaque(SceneNode* Frame, const vec3* skyTriangles, int skyPoints, bool water)
++void D3D11RenderDevice::EndOpaque(SceneNode* Frame, const vec3* skyTriangles, int skyPoints, bool copyPicture)
 +{
-+	const bool wanted = ContactShading || (LightShafts && !ShaftSources.empty()) || (BetterWater && water) || SoftEdges || Fog.Cells;
++	const bool wanted = ContactShading || (LightShafts && !ShaftSources.empty()) || copyPicture || SoftEdges || Fog.Cells;
 +	if (!wanted || !IsLocked)
 +		return;
 +	if (!EffectPass.Logged)
@@ -17512,7 +18426,7 @@ index db734a1..f721185 100644
 +	if (Fog.Cells && CreateFogTextures())
 +		DrawFog(Frame);
 +
-+	if (BetterWater && water)
++	if (copyPicture)
 +	{
 +		Context->OMSetRenderTargets(0, nullptr, nullptr);
 +		if (SceneBuffers.Multisample > 1)
@@ -17790,12 +18704,21 @@ index db734a1..f721185 100644
  	// Live level lighting starts from the zone's ambient, exactly as the lightmap bake does.
  	info.packlights.Ambient = vec4(Surface.Ambient, 1.0f);
  	for (int i = 0; i < SurfaceInfo::MaxSurfaceLights; i++)
-@@ -2658,7 +3278,24 @@ void D3D11RenderDevice::DrawComplexSurface(SurfaceInfo& Surface, SurfaceFacet& F
+@@ -2658,7 +3278,33 @@ void D3D11RenderDevice::DrawComplexSurface(SurfaceInfo& Surface, SurfaceFacet& F
  	if (info.fogmap != nulltex)
  		info.detailtex = info.fogmap;
  
 -	SetPipeline(PolyFlags, false);
-+	if (Surface.Water && EffectPass.WaterReady && CurrentFrame)
++	if (Surface.Shine > 0.0f && EffectPass.WaterReady && CurrentFrame)
++	{
++		info.packlights.WaterParams = vec4(0.0f, 0.0f, 1.0f, Surface.Shine);
++		info.packlights.WaterNormal = vec4(Surface.WaterNormal, 0.0f);
++		info.packlights.WaterView = EffectPass.Constants.View;
++		info.packlights.WaterPort = EffectPass.Constants.Port;
++		info.packlights.Style = vec4(0.0f);
++		SetPipeline(&ScenePass.WaterPipeline);
++	}
++	else if (Surface.Water && EffectPass.WaterReady && CurrentFrame)
 +	{
 +		info.packlights.WaterParams = vec4(Surface.WaterTime, Surface.WaterFromBelow ? 1.0f : 0.0f, 0.0f, 0.0f);
 +		info.packlights.WaterTint = vec4(Surface.WaterTint, 1.0f);
@@ -17816,7 +18739,7 @@ index db734a1..f721185 100644
  	SetDescriptorSet(PolyFlags, info);
  
  	DrawComplexSurfaceFaces(info);
-@@ -2677,6 +3314,9 @@ void D3D11RenderDevice::DrawComplexSurfaceFaces(const ComplexSurfaceInfo& info)
+@@ -2677,6 +3323,9 @@ void D3D11RenderDevice::DrawComplexSurfaceFaces(const ComplexSurfaceInfo& info)
  	if (info.detailtex != nulltex && info.fogmap == nulltex) flags |= 4;
  	if (info.fogmap != nulltex) flags |= 8;
  	if (LightMode == 1) flags |= 64;
@@ -17826,7 +18749,7 @@ index db734a1..f721185 100644
  	// Live level lighting replaces the lightmap rather than adding to it: the shader evaluates
  	// the same lights and ambient the bake used, so applying both would count them twice.
  	if (PackDynamicLighting && info.lightmap != nulltex)
-@@ -2713,12 +3353,6 @@ void D3D11RenderDevice::DrawComplexSurfaceFaces(const ComplexSurfaceInfo& info)
+@@ -2713,12 +3362,6 @@ void D3D11RenderDevice::DrawComplexSurfaceFaces(const ComplexSurfaceInfo& info)
  	vec4 color = info.editorcolor ? *info.editorcolor : vec4(1.0f);
  	color = vec4(color.r * WorldDim, color.g * WorldDim, color.b * WorldDim, color.a);
  
@@ -17839,7 +18762,7 @@ index db734a1..f721185 100644
  	auto pts = info.facet->Vertices;
  	uint32_t vcount = info.facet->VertexCount;
  
-@@ -2812,6 +3446,14 @@ void D3D11RenderDevice::SetPackLighting(const vec3& ambient, float scaleGlow, co
+@@ -2812,6 +3455,14 @@ void D3D11RenderDevice::SetPackLighting(const vec3& ambient, float scaleGlow, co
  		ActorPackLights.Position[i] = vec4(viewPos.x, viewPos.y, viewPos.z, invRadiusSquared[i]);
  		ActorPackLights.Color[i] = vec4(colors[i], 1.0f);
  	}
@@ -17854,7 +18777,7 @@ index db734a1..f721185 100644
  	ActorLightsValid = true;
  }
  
-@@ -2823,13 +3465,31 @@ void D3D11RenderDevice::DrawGouraudPolygon(TextureInfo& Info, const GouraudVerte
+@@ -2823,13 +3474,31 @@ void D3D11RenderDevice::DrawGouraudPolygon(TextureInfo& Info, const GouraudVerte
  
  	D3D11CachedTexture* tex = Textures->GetTexture(&Info, !!(PolyFlags & PF_Masked));
  
@@ -17887,7 +18810,7 @@ index db734a1..f721185 100644
  	if (memcmp(&Batch.PackLights, &actorLights, sizeof(D3D11PackLightBlock)) != 0)
  	{
  		AddDrawBatch();
-@@ -2903,9 +3563,9 @@ void D3D11RenderDevice::DrawGouraudPolygon(TextureInfo& Info, const GouraudVerte
+@@ -2903,9 +3572,9 @@ void D3D11RenderDevice::DrawGouraudPolygon(TextureInfo& Info, const GouraudVerte
  				vertex->Normal.z = P->Normal.z;
  				// With per-pixel lighting the vertex colour carries no light; otherwise it is
  				// the vertex light exactly as before.
@@ -17900,7 +18823,7 @@ index db734a1..f721185 100644
  				vertex->Color.a = 1.0f;
  				vertex++;
  			}
-@@ -2986,7 +3646,8 @@ void D3D11RenderDevice::DrawTile(TextureInfo& Info, float X, float Y, float XL,
+@@ -2986,7 +3655,8 @@ void D3D11RenderDevice::DrawTile(TextureInfo& Info, float X, float Y, float XL,
  			g = Color.y * CanvasDim;
  			b = Color.z * CanvasDim;
  		}
@@ -17910,7 +18833,7 @@ index db734a1..f721185 100644
  
  		float rfx2z = RFX2 * Z;
  		float rfy2z = RFY2 * Z;
-@@ -3237,8 +3898,8 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
+@@ -3237,8 +3907,8 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
  		Context->OMSetRenderTargets(1, rtvs, nullptr);
  
  		D3D11_VIEWPORT viewport = {};
@@ -17921,7 +18844,7 @@ index db734a1..f721185 100644
  		viewport.MaxDepth = 1.0f;
  		Context->RSSetViewports(1, &viewport);
  
-@@ -3263,6 +3924,8 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
+@@ -3263,6 +3933,8 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
  		Context->PSSetShader(PresentPass.Present[presentShader], nullptr, 0);
  		Context->PSSetConstantBuffers(0, 1, cbs);
  		Context->PSSetShaderResources(0, 2, psResources);
@@ -17930,7 +18853,7 @@ index db734a1..f721185 100644
  		Context->OMSetDepthStencilState(PresentPass.DepthStencilState, 0);
  		Context->OMSetBlendState(PresentPass.BlendState, nullptr, 0xffffffff);
  		Context->UpdateSubresource(PresentPass.PresentConstantBuffer, 0, nullptr, &pushconstants, 0, 0);
-@@ -3288,9 +3951,10 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
+@@ -3288,9 +3960,10 @@ void D3D11RenderDevice::ReadPixels(TextureColor* Pixels)
  		{
  			int desty = GammaCorrectScreenshots ? y : (h - y - 1);
  			uint8_t* dest = (uint8_t*)data + desty * w * 4;
@@ -17942,7 +18865,7 @@ index db734a1..f721185 100644
  				float red = halfToFloatSimple(*(src++));
  				float green = halfToFloatSimple(*(src++));
  				float blue = halfToFloatSimple(*(src++));
-@@ -3325,6 +3989,7 @@ void D3D11RenderDevice::EndFlash()
+@@ -3325,6 +3998,7 @@ void D3D11RenderDevice::EndFlash()
  		SceneConstants.ObjectToProjection = mat4::identity();
  		SceneConstants.ObjectToView = mat4::identity();
  		SceneConstants.NearClip = vec4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -17950,7 +18873,7 @@ index db734a1..f721185 100644
  		Context->UpdateSubresource(ScenePass.ConstantBuffer, 0, nullptr, &SceneConstants, 0, 0);
  
  		SetPipeline(PF_Highlighted, true);
-@@ -3356,6 +4021,24 @@ void D3D11RenderDevice::EndFlash()
+@@ -3356,6 +4030,24 @@ void D3D11RenderDevice::EndFlash()
  		if (CurrentFrame)
  			SetSceneNode(CurrentFrame);
  	}
@@ -17975,7 +18898,7 @@ index db734a1..f721185 100644
  }
  
  void D3D11RenderDevice::SetSceneNode(SceneNode* Frame)
-@@ -3369,10 +4052,13 @@ void D3D11RenderDevice::SetSceneNode(SceneNode* Frame)
+@@ -3369,10 +4061,13 @@ void D3D11RenderDevice::SetSceneNode(SceneNode* Frame)
  	RFY2 = 2.0f * RProjZ * Aspect / Frame->FY;
  
  	SceneViewport = {};
@@ -17993,7 +18916,7 @@ index db734a1..f721185 100644
  	SceneViewport.MinDepth = 0.1f;
  	SceneViewport.MaxDepth = 1.0f;
  	Context->RSSetViewports(1, &SceneViewport);
-@@ -3385,6 +4071,7 @@ void D3D11RenderDevice::SetSceneNode(SceneNode* Frame)
+@@ -3385,6 +4080,7 @@ void D3D11RenderDevice::SetSceneNode(SceneNode* Frame)
  
  	SceneConstants.ObjectToView = Frame->WorldToView * Frame->ObjectToWorld;
  	SceneConstants.NearClip = Frame->NearClip;
@@ -18001,7 +18924,7 @@ index db734a1..f721185 100644
  
  	Context->UpdateSubresource(ScenePass.ConstantBuffer, 0, nullptr, &SceneConstants, 0, 0);
  }
-@@ -3497,6 +4184,23 @@ void D3D11RenderDevice::DrawEntry(const DrawBatchEntry& entry)
+@@ -3497,6 +4193,23 @@ void D3D11RenderDevice::DrawEntry(const DrawBatchEntry& entry)
  	}
  	Context->PSSetShader(entry.Pipeline->PixelShader, nullptr, 0);
  
@@ -18025,7 +18948,7 @@ index db734a1..f721185 100644
  	Context->OMSetBlendState(entry.Pipeline->BlendState, entry.BlendConstants, 0xffffffff);
  	Context->OMSetDepthStencilState(entry.Pipeline->DepthStencilState, StencilRef);
  
-@@ -3507,7 +4211,11 @@ void D3D11RenderDevice::DrawEntry(const DrawBatchEntry& entry)
+@@ -3507,7 +4220,11 @@ void D3D11RenderDevice::DrawEntry(const DrawBatchEntry& entry)
  	Context->DrawIndexed((UINT)icount, (UINT)entry.SceneIndexStart, 0);
  	Stats.DrawCalls++;
  
@@ -18039,7 +18962,7 @@ index db734a1..f721185 100644
  
  // Face basis shared with the shadow lookup in Scene.frag. Both sides pick a face by the dominant
 diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.h b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.h
-index 8034d05..73ea1aa 100644
+index 8034d05..7c47c3f 100644
 --- a/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.h
 +++ b/src/SurrealEngine/SurrealEngine/RenderDevice/D3D11/D3D11RenderDevice.h
 @@ -37,6 +37,7 @@ struct D3D11ScenePushConstants
@@ -18081,7 +19004,7 @@ index 8034d05..73ea1aa 100644
  };
  
  	// The per-surface texture mapping that turns a world position into every texture coordinate
-@@ -118,11 +143,37 @@ public:
+@@ -118,11 +143,38 @@ public:
  	void Draw2DLine(vec4 Color, uint32_t LineFlags, vec3 P1, vec3 P2) override;
  	void Draw2DPoint(vec4 Color, uint32_t LineFlags, float X1, float Y1, float X2, float Y2, float Z) override;
  	void SetStencilRef(int reference) override;
@@ -18115,11 +19038,12 @@ index 8034d05..73ea1aa 100644
  	void ReadPixels(TextureColor* Pixels) override;
  	void EndFlash() override;
 +	void ForgetTexture(uint64_t cacheID) override;
-+	void EndOpaque(SceneNode* Frame, const vec3* skyTriangles, int skyPoints, bool water) override;
++	void EndOpaque(SceneNode* Frame, const vec3* skyTriangles, int skyPoints, bool copyPicture) override;
++	bool PictureCopied() const override { return EffectPass.WaterReady; }
  	void SetSceneNode(SceneNode* Frame) override;
  	void PrecacheTexture(TextureInfo& Info, uint32_t PolyFlags) override;
  	bool SupportsTextureFormat(TextureFormat Format) override;
-@@ -189,6 +240,10 @@ public:
+@@ -189,6 +241,10 @@ public:
  		ComPtr<ID3D11Texture2D> NormalBuffer;
  		ComPtr<ID3D11RenderTargetView> NormalBufferView;
  		ComPtr<ID3D11ShaderResourceView> NormalShaderView;
@@ -18130,7 +19054,7 @@ index 8034d05..73ea1aa 100644
  		int GIBufferSizeX = 0;
  		int GIBufferSizeY = 0;
  		ComPtr<ID3D11ShaderResourceView> PPImageShaderView[2];
-@@ -228,6 +283,9 @@ public:
+@@ -228,6 +284,9 @@ public:
  		ScenePipelineState LinePipeline[2];
  		ScenePipelineState PointPipeline[2];
  		ScenePipelineState StencilPipelines[3];
@@ -18140,7 +19064,7 @@ index 8034d05..73ea1aa 100644
  		float LODBias = 0.0f;
  	} ScenePass;
  
-@@ -302,6 +360,38 @@ public:
+@@ -302,6 +361,38 @@ public:
  		ComPtr<ID3D11Buffer> GIConstantBuffer;
  	} GIPass;
  
@@ -18179,7 +19103,7 @@ index 8034d05..73ea1aa 100644
  	std::unique_ptr<D3D11TextureManager> Textures;
  	std::unique_ptr<D3D11UploadManager> Uploads;
  
-@@ -341,6 +431,11 @@ private:
+@@ -341,6 +432,11 @@ private:
  
  	void CreatePresentPass();
  	void CreateBloomPass();
@@ -18191,7 +19115,7 @@ index 8034d05..73ea1aa 100644
  	void CreateGIPass();
  	void SetGlobalIlluminationEnabled(bool enabled);
  	void RunGIPass();
-@@ -356,6 +451,8 @@ private:
+@@ -356,6 +452,8 @@ private:
  	void ReleaseSceneBuffers();
  
  	void RunBloomPass();
@@ -18679,7 +19603,7 @@ index a7d42da..73edd4c 100644
  
  	if ((uint32_t)Info.USize > 16384 || (uint32_t)Info.VSize > 16384 || !uploader)
 diff --git a/src/SurrealEngine/SurrealEngine/RenderDevice/RenderDevice.h b/src/SurrealEngine/SurrealEngine/RenderDevice/RenderDevice.h
-index 6e2792f..38a354d 100644
+index 6e2792f..083f11b 100644
 --- a/src/SurrealEngine/SurrealEngine/RenderDevice/RenderDevice.h
 +++ b/src/SurrealEngine/SurrealEngine/RenderDevice/RenderDevice.h
 @@ -28,6 +28,7 @@ struct SceneNode
@@ -18700,7 +19624,7 @@ index 6e2792f..38a354d 100644
  };
  
  inline float GetUMult(const TextureInfo& Info) { return 1.0f / (Info.UScale * Info.USize); }
-@@ -99,6 +103,20 @@ struct SurfaceInfo
+@@ -99,6 +103,21 @@ struct SurfaceInfo
  	vec3 LightLocations[MaxSurfaceLights];
  	vec3 LightColors[MaxSurfaceLights];
  	float LightInvRadiusSquared[MaxSurfaceLights];
@@ -18711,6 +19635,7 @@ index 6e2792f..38a354d 100644
 +	float WaterTime = 0.0f;
 +	vec3 WaterTint = vec3(0.0f);
 +	vec3 WaterNormal = vec3(0.0f, 0.0f, 1.0f);
++	float Shine = 0.0f;		// drawn a second time, only for what is mirrored in it
 +	// Under water: light falling through the waves plays over it
 +	bool Submerged = false;
 +	float SubmergedFacing = 0.0f;	// 1 = looks straight up
@@ -18721,13 +19646,13 @@ index 6e2792f..38a354d 100644
  };
  
  class OutputDevice
-@@ -139,8 +157,13 @@ public:
+@@ -139,8 +158,13 @@ public:
  	virtual void PopHit(int Count, bool bForce) = 0;
  	virtual void ReadPixels(TextureColor* Pixels) = 0;
  	virtual void EndFlash() = 0;
 +	// Called for the player's view once everything solid is drawn. The triangles are the visible
 +	// parts of the level that show the sky.
-+	virtual void EndOpaque(SceneNode* Frame, const vec3* skyTriangles, int skyPoints, bool water) { }
++	virtual void EndOpaque(SceneNode* Frame, const vec3* skyTriangles, int skyPoints, bool copyPicture) { }
  	virtual void SetSceneNode(SceneNode* Frame) = 0;
  	virtual void PrecacheTexture(TextureInfo& Info, uint32_t PolyFlags) = 0;
 +	// The picture behind this id was replaced by one of another size or format
@@ -18735,7 +19660,7 @@ index 6e2792f..38a354d 100644
  	virtual bool SupportsTextureFormat(TextureFormat Format) = 0;
  	virtual void UpdateTextureRect(TextureInfo& Info, int U, int V, int UL, int VL) = 0;
  
-@@ -191,7 +214,41 @@ public:
+@@ -191,7 +215,44 @@ public:
  	virtual void SetGlobalIlluminationEnabled(bool enabled) {}	// may rebuild scene buffers
  	bool PackGI = false;			// screen-space global illumination over the baked scene
  	// The present pass grading: sharpening, the filmic curve and the vignette, as one switch.
@@ -18750,6 +19675,9 @@ index 6e2792f..38a354d 100644
  	bool PostProcess = true;
 +	bool ContactShading = true;	// corners and the ground under things get darker
 +	bool BetterWater = true;	// ripples, reflections and depth
++	bool ShinyFloors = false;	// polished floors mirror the room
++	// Whether a copy of the solid part of the picture is there to be mirrored
++	virtual bool PictureCopied() const { return false; }
 +	bool SoftEdges = true;		// smoke and fire fade out where they touch a wall
 +	bool LightShafts = true;	// beams around lamps and through openings to the sky
 +	struct ShaftSource
@@ -29538,7 +30466,7 @@ index 0000000..d9c8da8
 +if __name__ == '__main__':
 +    sys.exit(main())
 diff --git a/uwp/AppxManifest.xml b/uwp/AppxManifest.xml
-index b128687..9ebc768 100644
+index b128687..bed5c6f 100644
 --- a/uwp/AppxManifest.xml
 +++ b/uwp/AppxManifest.xml
 @@ -8,7 +8,7 @@
@@ -29546,7 +30474,7 @@ index b128687..9ebc768 100644
        Name="Rockso85.SurrealX"
        Publisher="CN=SurrealUWPDev"
 -      Version="1.0.0.0"
-+      Version="1.0.28.0"
++      Version="1.0.29.0"
        ProcessorArchitecture="x64" />
  
    <Properties>
