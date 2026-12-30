@@ -1,0 +1,158 @@
+# Changelog
+
+Everything this build has gained over the first public version of
+[Surreal X](https://github.com/Rockso85/Surreal-X) (1.0.0, commit `c9cdad4`), newest first. It was put
+together from the patches themselves: every version that is in the history of this repository was
+compared with the one before it. Numbers that are missing were test builds or went straight into the
+next one.
+
+## 1.0.33 (30 December 2026)
+
+**Online play**
+- You can join servers from **Game > Online Servers**, not only look at them. It works with servers of
+  Unreal 227i and 227k: walking, dodging, shooting, dying and coming back, chat, passwords, and following
+  the server from level to level.
+- Levels and mods you do not have are fetched while joining, from the server or from its web space, also
+  packed ones. They are checked and kept for the next time. If a server does not hand something out, the
+  window lists what is missing.
+- Another version of a mod than the one you installed is used for that server only.
+- Saves, the shop, extra enemies, upgrades and the like stay out of servers, and guns and items are chosen
+  by way of the server.
+
+**Campaigns and mods**
+- `more-mods.py` installs campaigns: Operation: Na Pali, Xidia Gold, Return to Na Pali: Ultimate Edition,
+  The Illhaven Anthology, The Tower of Shrakith'a, The Triamid Ruins, Hexephet and 7 Bullets. They show up
+  under New Game with their own rules.
+- It recognizes mods you downloaded with the browser (Unreal Evolution, Wolf Coop, Project Gryphon, Lite
+  Journey, Botpack227, One Tap Dodge, DZMapM and StixsworldHD's mutators), also inside of other archives.
+- `--227k` makes a second game folder with OldUnreal's 227k patch, for the mods that need it.
+- **Game Types**: rules that mods bring, such as those of Serpentine.
+- **Creatures of the Mods**: every creature that mods bring, in one list, each with a switch.
+- **Settings** inside of each mod: every switch and number it has, for AKcoop2 also whether creatures come
+  out of boxes.
+- **Creature Swaps**: puts other creatures in the place of ordinary ones.
+
+**Playing**
+- Dodge can be put on a button, in the direction of the stick.
+- **Come back with your guns**, off at first.
+- Shop prices follow what a gun really does. About 300 guns of mods were fired at a target for that; others
+  are watched while you use them. **Overpowered guns of mods** can be tamed.
+- Messages in the game and the weapon wheel use Unreal's own letters.
+
+**Repairs**
+- 227k builds up to 227k_15 load and play: things that are made after another thing, choices inside of
+  expressions, and lists were stored in a way that was not known.
+- Text searches of 227 ignored where to start.
+- Levels with empty doors, two actors of the same rules, translations of unusual variables and compressed
+  textures of Tournament no longer stop a level from loading. A rare crash in the table of names is gone.
+
+## 1.0.32 (30 December 2026)
+- Doors, lifts and crushers push what is in their way, and triggers are touched once instead of twice.
+  Doors that open on one touch and close on the next work.
+- **Look inside** a mod: every gun, item and creature with a turning model, what it does, and a way to try it.
+- A page of its own after dying, the whole menu bar in the game, and a way back to the title.
+
+## 1.0.31 (29 December 2026)
+- Much faster: drawing sets only what changed, meshes are lit while they are drawn, one unused picture
+  is no longer filled, and shadows are rasterized row by row.
+- Saves, settings and the log are written while the game goes on.
+- The frame rate display shows where the time goes, and says when the app is not set to **Game**.
+- Boots, amplifiers and invisibility end when they are used up, and no longer stay in saved games.
+
+## 1.0.30 (29 December 2026)
+- **Online Servers**: who is playing Unreal right now, and where, with a list of servers to keep.
+- **Shots go to the crosshair**, as a choice.
+
+## 1.0.29 (29 December 2026)
+- Shadows with the shape of who throws them, from every lamp near by, on walls too.
+- Light that bounces on and carries colors along, explosions as well.
+- Floors that mirror the room.
+- What happens after dying is a choice: come back, load the newest save, or ask.
+
+## 1.0.28 (29 December 2026)
+- Elites with traits, and named bosses with a large bar.
+- Upgrades for the guns you carry, in the shop.
+- A camera behind the player, buttons that can be set freely, and Player Setup.
+
+## 1.0.27 (29 December 2026)
+- An inventory page with models, a console with an explained list of commands, sets of mods, and several
+  looks for the menus.
+
+## 1.0.26 (29 December 2026)
+- Keys, upgrades and experience survive coming back after dying.
+- Campaigns with a balance of their own, such as Unreal Nightmare, are kept as designed if you want.
+- Mutators that get in each other's way are pointed out.
+- Repairs: lifts whose trigger you start in, and the displays on guns.
+
+## 1.0.25 (29 December 2026)
+- Scripts that call each other very deeply no longer end the game.
+- 227's typefaces are read in all their forms.
+
+## 1.0.24 (29 December 2026)
+- The app opens straight into Unreal's own menu.
+- Coming back in the same level after dying, as in co-op.
+- **Mods**: a list with descriptions and switches, beside the mutators.
+- More characters to play: Skaarj, Krall, Mercenaries, Brutes and the marine of Return to Na Pali.
+- A set of effects that looks like Unreal 227 on a PC, and menus in Unreal's style.
+- Saving takes a fraction of the time.
+
+## 1.0.23 (29 December 2026)
+- Campaigns are found by following their levels, and picked under New Game.
+- 227's particle effects and weather.
+- The GemDagger's shop became a window with departments and turning models.
+- Smoother walking over steps, sills and slopes.
+
+## 1.0.22 (29 December 2026)
+- Things that one version of the game has and another lacks no longer end the game, and a creature that
+  goes wrong skips its turn.
+
+## 1.0.21 (29 December 2026)
+- Unreal Gold with OldUnreal's **227i** patch. 227j and 227k as an experiment.
+
+## 1.0.19 and 1.0.20 (29 December 2026)
+- **Rates**: how many extra enemies, exchanges and drops there are, and how much comes from mods, from the
+  packs of this version and from Unreal itself.
+- Choose who you are and what you wear.
+- Items fall to the floor, and no longer follow the player.
+- The guard of the Aura pack, which took loaded games for cheating, is replaced by a harmless dagger.
+
+## 1.0.17 and 1.0.18 (28 December 2026)
+- Two packs made for this version: **RiftPack** with six guns and six creatures, and **HomagePack** with six
+  guns that bow to other shooters of the time.
+- The weapon wheel, a clean display, help with aiming, and settings for the stick.
+- Haze that glows where lamps shine, and moving skies.
+
+## 1.0.16 (28 December 2026)
+- Menus laid out like Unreal Gold's own.
+- The GemDagger as an item you carry, frags as money, autosaves, smarter enemies, more enemies, and enemies
+  that drop things.
+- Resolution that adapts itself, soft edges of explosions and smoke, and better water.
+
+## 1.0.14 and 1.0.15 (28 December 2026)
+- Pages of settings for graphics, effects, controls, the game and sound.
+- Drawing with more pixels than the screen has, smoother edges, sharper textures in the distance, soft
+  corners, glow, beams of light, relief from lamps, and marks that stay.
+- Names and health above creatures.
+- HD textures, and `hd-textures.py` that converts packs made for 227.
+
+## 1.0.13 (28 December 2026)
+- Soft lighting: the light of every level is traced again while you play.
+
+## 1.0.12 (28 December 2026)
+- Guns bought in the shop arrive as they are, also with weapon mutators, and a broken script of a mod stops
+  that script instead of the game.
+
+## 1.0.10 and 1.0.11 (28 December 2026)
+- Shadows under characters and items, and light that no longer goes through walls.
+
+## 1.0.7 to 1.0.9 (28 December 2026)
+- Mutators in every level, creatures of mods placed near the level's own, and a shop with categories.
+- Repairs for models that were missing after a level change, and for enemies that did not notice anybody.
+
+## 1.0.3 to 1.0.6 (28 December 2026)
+- Setup screens drawn like a game, with progress and speed, a mutator page and a main menu.
+
+## 1.0.1 and 1.0.2 (28 December 2026)
+- The game folder can come from an FTP server at home, over several connections, and is kept on the console.
+  A USB drive still works.
+- A first shop, with points for kills.
