@@ -101,7 +101,7 @@ index 372b761..847fcef 100644
  
  Level geometry is lit the way the original engine lights it. At load, the zone's ambient plus every
 diff --git a/src/SurrealEngine/CMakeLists.txt b/src/SurrealEngine/CMakeLists.txt
-index 2108c3d..ec8ea4b 100644
+index 2108c3d..78736f9 100644
 --- a/src/SurrealEngine/CMakeLists.txt
 +++ b/src/SurrealEngine/CMakeLists.txt
 @@ -40,6 +40,27 @@ set(SURREALCOMMON_SOURCES
@@ -132,16 +132,18 @@ index 2108c3d..ec8ea4b 100644
  	SurrealEngine/Engine.h
  	SurrealEngine/GameFolder.cpp
  	SurrealEngine/GameFolder.h
-@@ -54,6 +75,8 @@ set(SURREALCOMMON_SOURCES
+@@ -54,6 +75,10 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Utils/Convert.cpp
  	SurrealEngine/Utils/Convert.h
  	SurrealEngine/Utils/Exception.cpp
 +	SurrealEngine/Utils/FaultGuard.cpp
 +	SurrealEngine/Utils/FaultGuard.h
++	SurrealEngine/Utils/StackRoom.cpp
++	SurrealEngine/Utils/StackRoom.h
  	SurrealEngine/Utils/Exception.h
  	SurrealEngine/Utils/File.cpp
  	SurrealEngine/Utils/File.h
-@@ -125,6 +148,7 @@ set(SURREALCOMMON_SOURCES
+@@ -125,6 +150,7 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Render/VisibleCorona.cpp
  	SurrealEngine/Render/VisibleCorona.h
  	SurrealEngine/Render/VisibleDecal.cpp
@@ -149,7 +151,7 @@ index 2108c3d..ec8ea4b 100644
  	SurrealEngine/Render/VisibleDecal.h
  	SurrealEngine/Render/VisibleFrame.cpp
  	SurrealEngine/Render/VisibleFrame.h
-@@ -145,6 +169,10 @@ set(SURREALCOMMON_SOURCES
+@@ -145,6 +171,10 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Render/BspClipper.cpp
  	SurrealEngine/Render/BspClipper.h
  	SurrealEngine/VM/NativeFunc.cpp
@@ -160,7 +162,7 @@ index 2108c3d..ec8ea4b 100644
  	SurrealEngine/VM/Frame.cpp
  	SurrealEngine/VM/ExpressionValue.h
  	SurrealEngine/VM/StructValue.h
-@@ -202,6 +230,8 @@ set(SURREALCOMMON_SOURCES
+@@ -202,6 +232,8 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Native/NScriptedTexture.cpp
  	SurrealEngine/Native/NPawn.cpp
  	SurrealEngine/Native/NGameInfo.h
@@ -169,7 +171,7 @@ index 2108c3d..ec8ea4b 100644
  	SurrealEngine/Native/NGameInfo.cpp
  	SurrealEngine/Native/NStatLogFile.h
  	SurrealEngine/Native/NWarpZoneInfo.cpp
-@@ -795,6 +825,12 @@ set(SURREALCOMMON_SOURCES
+@@ -795,6 +827,12 @@ set(SURREALCOMMON_SOURCES
  	SurrealEngine/Light/LightActorTree.h
  	SurrealEngine/Light/LightEffect.cpp
  	SurrealEngine/Light/LightEffect.h
@@ -313,11 +315,14 @@ index c643f8b..dcafc97 100644
  	std::function<void(const std::string&)> writeOutput;
  };
 diff --git a/src/SurrealEngine/SurrealEngine/Engine.cpp b/src/SurrealEngine/SurrealEngine/Engine.cpp
-index 17a4a6d..7c149b1 100644
+index 17a4a6d..9bcc007 100644
 --- a/src/SurrealEngine/SurrealEngine/Engine.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Engine.cpp
-@@ -12,7 +12,22 @@ extern "C" void SurrealStageLog(const char* msg);
+@@ -10,9 +10,25 @@ extern "C" void SurrealStageLog(const char* msg);
+ #include "Utils/File.h"
+ #include "Utils/StrTools.h"
  #include "Utils/SHA1Sum.h"
++#include <unordered_set>
  #include <chrono>
  #include "Render/RenderSubsystem.h"
 +#include "Render/LevelMarks.h"
@@ -339,7 +344,7 @@ index 17a4a6d..7c149b1 100644
  #include "Package/PackageManager.h"
  #include "Package/ObjectStream.h"
  #include "Packages/Core/UClass.h"
-@@ -29,6 +44,7 @@ extern "C" void SurrealStageLog(const char* msg);
+@@ -29,6 +45,7 @@ extern "C" void SurrealStageLog(const char* msg);
  #include "Packages/Engine/Actors/UActor.h"
  #include "Packages/Engine/Actors/UHUD.h"
  #include "Packages/Engine/Actors/Inventory/UWeapon.h"
@@ -347,7 +352,7 @@ index 17a4a6d..7c149b1 100644
  #include "Packages/Engine/Actors/Pawn/UPlayerPawn.h"
  #include "Packages/Engine/Actors/Info/ULevelInfo.h"
  #include "Packages/Engine/Actors/Info/UGameInfo.h"
-@@ -71,11 +87,1048 @@ extern "C" void SurrealStageLog(const char* msg);
+@@ -71,11 +88,1092 @@ extern "C" void SurrealStageLog(const char* msg);
  #include "VM/ScriptCall.h"
  #include "Video/VideoPlayer.h"
  #include "Utils/Convert.h"
@@ -1284,6 +1289,50 @@ index 17a4a6d..7c149b1 100644
 +			player->PlayerReplicationInfo()->PlayerName() = "Player";
 +	}
 +
++	// What the player carries hangs together item by item, and scripts walk along it. When a mod ties
++	// it into a ring they never get to the end.
++	void CheckInventory()
++	{
++		UPlayerPawn* player = engine->viewport->Actor();
++		if (!player)
++			return;
++		std::unordered_set<UInventory*> seen;
++		UInventory* last = nullptr;
++		for (UInventory* item = player->Inventory(); item;)
++		{
++			const bool again = !seen.insert(item).second;
++			if (!again && !item->bDeleteMe())
++			{
++				last = item;
++				item = item->Inventory();
++				continue;
++			}
++			UInventory* next = again ? nullptr : item->Inventory();
++			static int told = 0;
++			if (told++ < 30)
++				LogMessage("Inventory: " + (last ? last->Name.ToString() : std::string("the player")) + " led " + (again ? "back to " : "to the destroyed ") + item->Name.ToString() + ", put right after " + std::to_string(seen.size()) + " items");
++			if (last)
++				last->Inventory() = next;
++			else
++				player->Inventory() = next;
++			item = next;
++		}
++
++		static size_t toldCount = 40;
++		if (seen.size() < 20)
++			toldCount = 40;
++		if (seen.size() < toldCount)
++			return;
++		toldCount = seen.size() + 25;
++		std::map<std::string, int> kinds;
++		for (UInventory* item : seen)
++			kinds[item->Class->Name.ToString()]++;
++		std::string text;
++		for (const auto& kind : kinds)
++			text += " " + kind.first + (kind.second > 1 ? " x" + std::to_string(kind.second) : "");
++		LogMessage("Inventory: " + std::to_string(seen.size()) + " items:" + text);
++	}
++
 +	// Items nobody holds belong on the ground. One that was made in the air stayed there until
 +	// something ran into it, because only a push made it look for the floor.
 +	void SettleItems()
@@ -1396,7 +1445,7 @@ index 17a4a6d..7c149b1 100644
  Engine::Engine(GameLaunchInfo launchinfo) : LaunchInfo(launchinfo)
  {
  	engine = this;
-@@ -200,8 +1253,8 @@ void Engine::Run()
+@@ -200,8 +1298,8 @@ void Engine::Run()
  	consoleGamepad.SetStickDeadzone(consoleMenuDeadzone);
  	consoleAutoSwitch = IniBool("SurrealConsole", "AutoSwitch", true);
  	consoleCrosshair = IniBool("SurrealConsole", "Crosshair", true);
@@ -1407,7 +1456,7 @@ index 17a4a6d..7c149b1 100644
  	consoleCrosshairStyle = atoi(packages->GetIniValue("user", "SurrealConsole", "CrosshairStyle", "0").c_str());
  	if (consoleCrosshairStyle < 0 || consoleCrosshairStyle > 5)
  		consoleCrosshairStyle = 0;
-@@ -231,6 +1284,63 @@ void Engine::Run()
+@@ -231,6 +1329,63 @@ void Engine::Run()
  	if (RenderDevice* device = window->GetRenderDevice())
  	{
  		device->PostProcess = consolePostProcess;
@@ -1471,7 +1520,7 @@ index 17a4a6d..7c149b1 100644
  
  		// Withdrawn, with nothing on the settings page to reach them: live level lighting never
  		// matched the baked look, and the screen-space gather lit 0.3 percent of a frame because a
-@@ -260,12 +1370,13 @@ void Engine::Run()
+@@ -260,12 +1415,13 @@ void Engine::Run()
  
  	STAGE("stage: loading map");
  	if (LaunchInfo.url.empty())
@@ -1490,7 +1539,7 @@ index 17a4a6d..7c149b1 100644
  
  	auto objprop = GC::Alloc<UObjectProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
  	auto vecprop = GC::Alloc<UStructProperty>(NameString(), nullptr, ObjectFlags::NoFlags);
-@@ -286,9 +1397,14 @@ void Engine::Run()
+@@ -286,9 +1442,14 @@ void Engine::Run()
  		// Check if there is a new map to load (next level, saved game etc.): load it if that's the case
  
  		// Tick everything
@@ -1507,7 +1556,7 @@ index 17a4a6d..7c149b1 100644
  		float realTimeElapsed = CalcTimeElapsed();
  		// A stall is otherwise invisible in the log: name it so a report of "mini freezes" can
  		// be matched against the frame that caused it.
-@@ -300,6 +1416,11 @@ void Engine::Run()
+@@ -300,6 +1461,11 @@ void Engine::Run()
  		float entryLevelElapsed = EntryLevel ? realTimeElapsed * clamp(EntryLevelInfo->TimeDilation() * currentZoneTimeDilation, 0.0025f, 25.0f) : 0.0f;
  		float levelElapsed = realTimeElapsed * clamp(LevelInfo->TimeDilation() * currentZoneTimeDilation, 0.0025f, 25.0f);
  
@@ -1519,7 +1568,7 @@ index 17a4a6d..7c149b1 100644
  		TotalTime += realTimeElapsed;
  
  		if (EntryLevel && EntryLevel != Level)
-@@ -338,7 +1459,10 @@ void Engine::Run()
+@@ -338,7 +1504,10 @@ void Engine::Run()
  
  		if (EntryLevel && EntryLevel != Level)
  			EntryLevel->Tick(entryLevelElapsed, m_GamePaused);
@@ -1530,7 +1579,7 @@ index 17a4a6d..7c149b1 100644
  
  		// Pawn and HUD settings (auto switch, crosshair, FOV) can only be written once
  		// those objects exist, and they are recreated by travel and by save loads.
-@@ -365,10 +1489,13 @@ void Engine::Run()
+@@ -365,10 +1534,13 @@ void Engine::Run()
  				});
  		}
  
@@ -1544,7 +1593,7 @@ index 17a4a6d..7c149b1 100644
  
  		// Save the game if there is a request for it
  		if (SaveGameInfo.SaveGameSlot != DONT_SAVE_GAME)
-@@ -398,18 +1525,14 @@ void Engine::Run()
+@@ -398,18 +1570,14 @@ void Engine::Run()
  					ClientTravelInfo.TravelType = ETravelType::TRAVEL_Relative;
  					pendingInventoryTravel.clear();
  					BeginLoadingScreen(MapLabelFromURL(LevelInfo->URL.Map));
@@ -1565,7 +1614,7 @@ index 17a4a6d..7c149b1 100644
  				}
  				else
  				{
-@@ -417,9 +1540,7 @@ void Engine::Run()
+@@ -417,9 +1585,7 @@ void Engine::Run()
  					ClientTravelInfo.TravelType = ETravelType::TRAVEL_Absolute;
  					pendingInventoryTravel.clear();
  					BeginLoadingScreen(MapLabelFromURL(UnrealURL(LevelInfo->URL, LevelInfo->NextURL()).Map));
@@ -1576,7 +1625,7 @@ index 17a4a6d..7c149b1 100644
  				}
  			}
  		}
-@@ -427,9 +1548,7 @@ void Engine::Run()
+@@ -427,9 +1593,7 @@ void Engine::Run()
  		if (ClientTravelInfo.URL.HasOption("restart"))
  		{
  			BeginLoadingScreen(MapLabelFromURL(LevelInfo->URL.Map));
@@ -1587,7 +1636,7 @@ index 17a4a6d..7c149b1 100644
  		}
  
  		if (ClientTravelInfo.URL.HasOption("load"))
-@@ -453,9 +1572,7 @@ void Engine::Run()
+@@ -453,9 +1617,7 @@ void Engine::Run()
  			else
  				pendingInventoryTravel.clear();
  			BeginLoadingScreen(MapLabelFromURL(url.Map));
@@ -1598,7 +1647,7 @@ index 17a4a6d..7c149b1 100644
  		}
  
  		if (ClientTravelInfo.TravelToEntryLevel)
-@@ -812,6 +1929,11 @@ void Engine::ClientTravel(const std::string& newURL, ETravelType travelType, boo
+@@ -812,6 +1974,11 @@ void Engine::ClientTravel(const std::string& newURL, ETravelType travelType, boo
  		return;
  	}
  
@@ -1610,7 +1659,7 @@ index 17a4a6d..7c149b1 100644
  	// If the URL doesn't contain the player info, add them here.
  	// As they have to persist somehow
  	for (std::string optionKey : { "Name", "Class", "team", "skin", "Face", "Voice", "OverrideClass" })
-@@ -874,6 +1996,8 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
+@@ -874,6 +2041,8 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
  
  	if (!teleporterTag.empty())
  		url.Portal = teleporterTag;
@@ -1619,7 +1668,7 @@ index 17a4a6d..7c149b1 100644
  	for (std::string optionKey : { "Name", "Class", "team", "skin", "Face", "Voice", "OverrideClass" })
  	{
  		url.Options.push_back(optionKey + "=" + packages->GetIniValue("user", "DefaultPlayer", optionKey));
-@@ -881,6 +2005,36 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
+@@ -881,6 +2050,36 @@ UnrealURL Engine::GetDefaultURL(const std::string& map)
  	return url;
  }
  
@@ -1656,7 +1705,7 @@ index 17a4a6d..7c149b1 100644
  void Engine::LoadEntryMap()
  {
  	// The entry map is the map you see in the game when no other map is playing. For example when disconnected from a server. It is always loaded and running.
-@@ -899,6 +2053,11 @@ void Engine::LoadEntryMap()
+@@ -899,6 +2098,11 @@ void Engine::LoadEntryMap()
  
  void Engine::UnloadMap()
  {
@@ -1668,7 +1717,7 @@ index 17a4a6d..7c149b1 100644
  	if (LevelPackage && LevelPackage != EntryLevelPackage)
  		packages->UnloadPackage(LevelPackage);
  
-@@ -913,8 +2072,19 @@ void Engine::UnloadMap()
+@@ -913,8 +2117,19 @@ void Engine::UnloadMap()
  	// GC::Collect();
  }
  
@@ -1689,7 +1738,7 @@ index 17a4a6d..7c149b1 100644
  	ClientTravelInfo.URL.Clear();
  
  	if (Level)
-@@ -998,7 +2168,7 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
+@@ -998,7 +2213,7 @@ void Engine::LoadMap(const UnrealURL& url, const std::map<std::string, std::stri
  		// Note: the events may spawn actors. We can't use iterators here.
  		// Spawned objects must be initialized twice.
  		// DX breaks if SetInitialState isn't called a second time on the spawned inventory after DeusExCarcass.PostBeginPlay finishes.
@@ -1698,7 +1747,7 @@ index 17a4a6d..7c149b1 100644
  		for (size_t i = 0; i < Level->Actors.size(); i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::BeginPlay); }
  		for (size_t i = 0; i < Level->Actors.size(); i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::PostBeginPlay); }
  		for (size_t i = 0; i < Level->Actors.size(); i++) { if (Level->Actors[i]) CallEvent(Level->Actors[i], EventName::SetInitialState); }
-@@ -1020,6 +2190,13 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
+@@ -1020,6 +2235,13 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
  {
  	ClientTravelInfo.URL.Clear();
  	pendingInventoryTravel.clear(); // Loading a save is not a map switch - nothing to carry over
@@ -1712,7 +1761,7 @@ index 17a4a6d..7c149b1 100644
  
  	if (Level)
  		CallEvent(console, EventName::NotifyLevelChange);
-@@ -1071,6 +2248,9 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
+@@ -1071,6 +2293,9 @@ void Engine::LoadFromSaveFile(const UnrealURL& url)
  	GameInfo = UObject::Cast<UGameInfo>(LevelInfo->Game());
  	if (!GameInfo)
  		Exception::Throw("Save file has no GameInfo actor for " + LevelPackage->GetPackageName().ToString() + "!");
@@ -1722,7 +1771,7 @@ index 17a4a6d..7c149b1 100644
  }
  
  void Engine::PossessSavedPlayer()
-@@ -1108,6 +2288,11 @@ void Engine::PossessSavedPlayer()
+@@ -1108,6 +2333,11 @@ void Engine::PossessSavedPlayer()
  	viewport->Actor()->Player() = viewport;
  	CallEvent(viewport->Actor(), EventName::Possess);
  
@@ -1734,7 +1783,7 @@ index 17a4a6d..7c149b1 100644
  	render->OnMapLoaded();
  }
  
-@@ -1834,6 +3019,38 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1834,6 +3064,39 @@ void Engine::UpdateInput(float timeElapsed)
  
  	ConsoleGamepadState pad = consoleGamepad.Poll(timeElapsed);
  
@@ -1742,6 +1791,7 @@ index 17a4a6d..7c149b1 100644
 +	CountKills();
 +	if (Level && viewport->Actor())
 +	{
++		CheckInventory();
 +		SettleItems();
 +		if (!m_GamePaused && !levelStartPending)
 +			PlayerCharacter::Update();
@@ -1773,7 +1823,7 @@ index 17a4a6d..7c149b1 100644
  	if (padInputDelay > 0.0f)
  		padInputDelay = std::max(0.0f, padInputDelay - timeElapsed);
  
-@@ -1843,6 +3060,14 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1843,6 +3106,14 @@ void Engine::UpdateInput(float timeElapsed)
  	if (m_GamePaused || padInputDelay > 0.0f)
  		ReleaseGamepadGameplay();
  
@@ -1788,7 +1838,7 @@ index 17a4a6d..7c149b1 100644
  	if (consoleOverlayVisible)
  	{
  		// The console overlay owns the pad while it is up; the game is paused behind it.
-@@ -1859,6 +3084,13 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1859,6 +3130,13 @@ void Engine::UpdateInput(float timeElapsed)
  
  	if (pad.Start)
  	{
@@ -1802,7 +1852,7 @@ index 17a4a6d..7c149b1 100644
  		OpenConsoleMenu();
  		return;
  	}
-@@ -1866,6 +3098,54 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1866,6 +3144,54 @@ void Engine::UpdateInput(float timeElapsed)
  	if (!viewport->Actor())
  		return;
  
@@ -1857,7 +1907,7 @@ index 17a4a6d..7c149b1 100644
  	for (auto& it : activeInputButtons)
  		viewport->Actor()->SetBool(it.first, true);
  	for (auto& it : activeInputAxes)
-@@ -1880,8 +3160,33 @@ void Engine::UpdateInput(float timeElapsed)
+@@ -1880,8 +3206,33 @@ void Engine::UpdateInput(float timeElapsed)
  		}
  	}
  
@@ -1892,7 +1942,7 @@ index 17a4a6d..7c149b1 100644
  }
  
  void Engine::ReleaseGamepadGameplay()
-@@ -1923,7 +3228,112 @@ void Engine::ReleaseGamepadGameplay()
+@@ -1923,7 +3274,112 @@ void Engine::ReleaseGamepadGameplay()
  	release(padNextItemDown, IK_RightBracket);
  	release(padUseItemDown, IK_Enter);
  	release(padTranslatorDown, IK_F2);
@@ -2005,7 +2055,7 @@ index 17a4a6d..7c149b1 100644
  
  void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
  {
-@@ -1987,10 +3397,15 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
+@@ -1987,10 +3443,15 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
  	// bInvertMouse is the game's setting and its look code flips the axis itself.
  	const float lookScale = std::max(0.1f, consoleMenuMouseSensitivity / 5.0f);
  	const float invert = consoleInvertLook ? -1.0f : 1.0f;
@@ -2024,7 +2074,7 @@ index 17a4a6d..7c149b1 100644
  		padWroteLook = true;
  	}
  	else if (padWroteLook)
-@@ -2008,33 +3423,49 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
+@@ -2008,33 +3469,49 @@ void Engine::ApplyGamepadGameplay(const ConsoleGamepadState& pad)
  	// Buttons go through the normal keybinding path, so the game's own binds apply.
  	// Every edge is logged: a button that acts as two things at once is otherwise
  	// indistinguishable from a stray binding elsewhere in the input stack.
@@ -2085,7 +2135,7 @@ index 17a4a6d..7c149b1 100644
  
  	// Firing: a short pulse per trigger press, plus a steady level while a trigger is held.
  	// The pulse alone meant a held trigger rumbled once (and a charge shot, which fires
-@@ -2334,9 +3765,9 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
+@@ -2334,9 +3811,9 @@ void Engine::InputEvent(EInputKey key, EInputType type, int delta)
  			else
  				delta *= 16;
  
@@ -2097,7 +2147,7 @@ index 17a4a6d..7c149b1 100644
  				if (it != inputAliases.end())
  				{
  					InputCommand(it->second, key, delta);
-@@ -2528,6 +3959,7 @@ void Engine::OpenConsoleMenu()
+@@ -2528,6 +4005,7 @@ void Engine::OpenConsoleMenu()
  {
  #if defined(SURREAL_CONSOLE)
  	OpenConsoleOverlay();
@@ -2105,7 +2155,7 @@ index 17a4a6d..7c149b1 100644
  	return;
  #else
  	if (consoleMenu || consoleMenuVisible)
-@@ -2578,15 +4010,157 @@ namespace
+@@ -2578,15 +4056,157 @@ namespace
  		MusicVolume = 15,
  		SoundVolume = 16,
  		Back = 18,
@@ -2266,7 +2316,7 @@ index 17a4a6d..7c149b1 100644
  	}
  
  	// The engine stores volumes as 0..255; ten steps is what a stick can pick on a pad.
-@@ -2627,15 +4201,82 @@ void Engine::BuildConsoleOverlayPage()
+@@ -2627,15 +4247,82 @@ void Engine::BuildConsoleOverlayPage()
  
  	if (consoleOverlayPage == ConsoleOverlayPage::Root)
  	{
@@ -2358,7 +2408,7 @@ index 17a4a6d..7c149b1 100644
  	}
  	else if (consoleOverlayPage == ConsoleOverlayPage::Difficulty)
  	{
-@@ -2644,40 +4285,106 @@ void Engine::BuildConsoleOverlayPage()
+@@ -2644,40 +4331,106 @@ void Engine::BuildConsoleOverlayPage()
  		addItem("Medium", 1);
  		addItem("Hard", 2);
  		addItem("Unreal", 3);
@@ -2491,7 +2541,7 @@ index 17a4a6d..7c149b1 100644
  	}
  	else if (consoleOverlayPage == ConsoleOverlayPage::Save)
  	{
-@@ -2694,17 +4401,262 @@ void Engine::BuildConsoleOverlayPage()
+@@ -2694,17 +4447,262 @@ void Engine::BuildConsoleOverlayPage()
  			}
  			addItem("Slot " + std::to_string(slot + 1) + ": " + map, slot);
  		}
@@ -2759,7 +2809,7 @@ index 17a4a6d..7c149b1 100644
  	}
  }
  
-@@ -2716,6 +4668,9 @@ void Engine::OpenConsoleOverlay()
+@@ -2716,6 +4714,9 @@ void Engine::OpenConsoleOverlay()
  	consoleOverlayVisible = true;
  	consoleOverlayPage = ConsoleOverlayPage::Root;
  	consoleOverlayIndex = 0;
@@ -2769,7 +2819,7 @@ index 17a4a6d..7c149b1 100644
  	BuildConsoleOverlayPage();
  
  	// UE1 pauses through Level.Pauser, so setting the pauser and SetPause together is what
-@@ -2736,15 +4691,78 @@ void Engine::OpenConsoleOverlay()
+@@ -2736,15 +4737,78 @@ void Engine::OpenConsoleOverlay()
  	LogMessage("Console menu: overlay opened");
  }
  
@@ -2850,7 +2900,7 @@ index 17a4a6d..7c149b1 100644
  		return;
  	}
  
-@@ -2755,34 +4773,109 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2755,34 +4819,109 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		{
  			// Back is the same answer as Cancel: return to the page that asked.
  			consoleOverlayPage = consoleConfirmKind == 1 ? ConsoleOverlayPage::Save
@@ -2966,7 +3016,7 @@ index 17a4a6d..7c149b1 100644
  	}
  
  	const bool settingsPage = consoleOverlayPage == ConsoleOverlayPage::Settings;
-@@ -2795,6 +4888,33 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2795,6 +4934,33 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		switch ((ConsoleOverlaySetting)stepAction)
  		{
  		default:
@@ -3000,7 +3050,7 @@ index 17a4a6d..7c149b1 100644
  			break;
  		case ConsoleOverlaySetting::Brightness:
  			ApplyBrightness(consoleMenuBrightness + step * 0.05f);
-@@ -2836,6 +4956,32 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2836,6 +5002,32 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			ApplyCrosshair(step > 0.0f);
  			BuildConsoleOverlayPage();
  			break;
@@ -3033,7 +3083,7 @@ index 17a4a6d..7c149b1 100644
  		case ConsoleOverlaySetting::PostProcessing:
  			ApplyPostProcessing(step > 0.0f);
  			BuildConsoleOverlayPage();
-@@ -2876,6 +5022,38 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2876,6 +5068,38 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			ApplyCrosshair(!consoleCrosshair);
  			BuildConsoleOverlayPage();
  			break;
@@ -3072,7 +3122,7 @@ index 17a4a6d..7c149b1 100644
  		case ConsoleOverlaySetting::PostProcessing:
  			ApplyPostProcessing(!consolePostProcess);
  			BuildConsoleOverlayPage();
-@@ -2885,21 +5063,81 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2885,21 +5109,81 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  			consoleOverlayIndex = 0;
  			BuildConsoleOverlayPage();
  			break;
@@ -3161,7 +3211,7 @@ index 17a4a6d..7c149b1 100644
  		{
  			// Remembered, so the next New game opens on the same difficulty.
  			consoleDifficulty = action;
-@@ -2910,6 +5148,24 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2910,6 +5194,24 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		return;
  	}
  
@@ -3186,7 +3236,7 @@ index 17a4a6d..7c149b1 100644
  	if (consoleOverlayPage == ConsoleOverlayPage::Confirm)
  	{
  		const int kind = consoleConfirmKind;
-@@ -2921,7 +5177,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2921,7 +5223,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		{
  			// Cancel, or a question that lost its subject: back to where it came from.
  			consoleOverlayPage = kind == 1 ? ConsoleOverlayPage::Save
@@ -3195,7 +3245,7 @@ index 17a4a6d..7c149b1 100644
  			consoleOverlayIndex = 0;
  			BuildConsoleOverlayPage();
  		}
-@@ -2937,6 +5193,16 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2937,6 +5239,16 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		{
  			LoadConsoleSaveSlot(slot);
  		}
@@ -3212,7 +3262,7 @@ index 17a4a6d..7c149b1 100644
  		else
  		{
  			CloseConsoleOverlay();
-@@ -2947,13 +5213,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2947,13 +5259,7 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  
  	if (consoleOverlayPage == ConsoleOverlayPage::Save)
  	{
@@ -3227,7 +3277,7 @@ index 17a4a6d..7c149b1 100644
  		{
  			// Writing over a save is worth one question, and the slot may already hold a map.
  			std::string map;
-@@ -2976,18 +5236,17 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2976,18 +5282,17 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  
  	if (consoleOverlayPage == ConsoleOverlayPage::Load)
  	{
@@ -3253,7 +3303,7 @@ index 17a4a6d..7c149b1 100644
  			consoleOverlayPage = ConsoleOverlayPage::Confirm;
  			consoleOverlayIndex = 0;
  			BuildConsoleOverlayPage();
-@@ -2995,15 +5254,55 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -2995,15 +5300,55 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		return;
  	}
  
@@ -3312,7 +3362,7 @@ index 17a4a6d..7c149b1 100644
  		break;
  	case 2:
  		consoleOverlayPage = ConsoleOverlayPage::Save;
-@@ -3015,15 +5314,10 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
+@@ -3015,15 +5360,10 @@ void Engine::UpdateConsoleOverlay(const ConsoleGamepadState& pad)
  		consoleOverlayIndex = 0;
  		BuildConsoleOverlayPage();
  		break;
@@ -3329,7 +3379,7 @@ index 17a4a6d..7c149b1 100644
  		consoleOverlayPage = ConsoleOverlayPage::Confirm;
  		consoleOverlayIndex = 0;
  		BuildConsoleOverlayPage();
-@@ -3041,6 +5335,16 @@ void Engine::LoadConsoleSaveSlot(int slot)
+@@ -3041,6 +5381,16 @@ void Engine::LoadConsoleSaveSlot(int slot)
  		LoadFromSaveFile(UnrealURL("?load=" + std::to_string(slot)));
  		PossessSavedPlayer();
  		LogMessage("Console menu: loaded " + (Level && Level->package ? Level->package->GetPackageName().ToString() : std::string("?")));
@@ -3346,7 +3396,7 @@ index 17a4a6d..7c149b1 100644
  	}
  	catch (const std::exception& e)
  	{
-@@ -3065,18 +5369,362 @@ void Engine::CloseConsoleOverlay()
+@@ -3065,18 +5415,362 @@ void Engine::CloseConsoleOverlay()
  	// confirming press does not immediately act in game.
  	padInputDelay = 0.3f;
  	ReleaseAllInput();
@@ -3713,7 +3763,7 @@ index 17a4a6d..7c149b1 100644
  	// Everything else is dimmed while the menu is up; the menu itself is the exception.
  	float savedCanvasDim = 1.0f;
  	if (render.Device)
-@@ -3085,84 +5733,307 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
+@@ -3085,84 +5779,307 @@ void Engine::DrawConsoleMenuOverlay(RenderSubsystem& render)
  		render.Device->CanvasDim = 1.0f;
  	}
  
@@ -4089,7 +4139,7 @@ index 17a4a6d..7c149b1 100644
  
  	if (render.Device)
  		render.Device->CanvasDim = savedCanvasDim;
-@@ -3252,7 +6123,19 @@ bool Engine::SaveGameFromMenu(int slot)
+@@ -3252,7 +6169,19 @@ bool Engine::SaveGameFromMenu(int slot)
  	const std::string description = Level->package->GetPackageName().ToString();
  	try
  	{
@@ -4109,7 +4159,7 @@ index 17a4a6d..7c149b1 100644
  		LogMessage("Console menu: saved slot " + std::to_string(slot) + " (" + description + ")");
  		return true;
  	}
-@@ -3265,35 +6148,47 @@ bool Engine::SaveGameFromMenu(int slot)
+@@ -3265,35 +6194,47 @@ bool Engine::SaveGameFromMenu(int slot)
  
  void Engine::StartNewGame()
  {
@@ -4177,7 +4227,7 @@ index 17a4a6d..7c149b1 100644
  }
  
  void Engine::ApplyMusicVolume(int volume)
-@@ -3981,7 +6876,7 @@ void Engine::ApplyPostProcessing(bool enabled)
+@@ -3981,7 +6922,7 @@ void Engine::ApplyPostProcessing(bool enabled)
  	consolePostProcess = enabled;
  	if (window && window->GetRenderDevice())
  		window->GetRenderDevice()->PostProcess = enabled;
@@ -11564,6 +11614,202 @@ index b1e7f95..dd36f21 100644
  	std::string OverrideNote;
  	bool DDSBaseApplied = false;
  	Array<UnrealMipmap> UsedMipmaps, UncompressedMipmaps, CompressedMipmaps;
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Engine/Resources/UFont.cpp b/src/SurrealEngine/SurrealEngine/Packages/Engine/Resources/UFont.cpp
+index 47d655d..36bf28a 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Engine/Resources/UFont.cpp
++++ b/src/SurrealEngine/SurrealEngine/Packages/Engine/Resources/UFont.cpp
+@@ -2,6 +2,8 @@
+ #include "Precomp.h"
+ #include "UFont.h"
+ #include "Textures/UTexture.h"
++#include "Utils/Logger.h"
++#include <map>
+ 
+ void UFont::Load(ObjectStream* stream)
+ {
+@@ -44,9 +46,130 @@ void UFont::Load(ObjectStream* stream)
+ 		}
+ 
+ 		charactersPerPage = stream->ReadUInt32();
++		ReadPlaces(stream);
+ 	}
+ }
+ 
++void UFont::ReadPlaces(ObjectStream* stream)
++{
++	size_t total = 0;
++	for (const FontPage& page : pages)
++		total += page.Characters.size();
++
++	std::vector<uint8_t> rest(std::min(stream->BytesLeft(), (size_t)1024 * 1024));
++	if (!rest.empty())
++		stream->ReadBytes(rest.data(), (uint32_t)rest.size());
++
++	// Pairs of a letter and its place, after a count. How wide the numbers are, and whether the
++	// switch for the table comes first, is not written down anywhere, so what makes sense is taken.
++	for (size_t start = 0; start <= 8 && start + 64 < rest.size(); start++)
++	{
++		for (int longCount = 0; longCount < 2; longCount++)
++		{
++			size_t pos = start, count = 0;
++			if (longCount)
++			{
++				for (int i = 0; i < 4; i++)
++					count |= (size_t)rest[pos++] << (i * 8);
++			}
++			else
++			{
++				uint8_t value = rest[pos++];
++				if (value & 0x80)
++					continue;
++				count = value & 0x3f;
++				bool more = (value & 0x40) != 0;
++				for (int shift = 6; more && shift < 27 && pos < rest.size(); shift += 7)
++				{
++					value = rest[pos++];
++					count |= (size_t)(value & 0x7f) << shift;
++					more = (value & 0x80) != 0;
++				}
++			}
++			if (count < 10 || count > 65536)
++				continue;
++			for (size_t width : { 2, 1, 4 })
++			{
++				if (pos + count * width * 2 > rest.size())
++					continue;
++				const auto number = [&](size_t at)
++				{
++					size_t value = 0;
++					for (size_t i = 0; i < width; i++)
++						value |= (size_t)rest[at + i] << (i * 8);
++					return value;
++				};
++				std::map<size_t, size_t> pairs;
++				bool good = true;
++				for (size_t i = 0; i < count && good; i++)
++				{
++					const size_t letter = number(pos + i * width * 2), place = number(pos + i * width * 2 + width);
++					good = place < total && letter < 65536 && pairs.emplace(letter, place).second;
++				}
++				if (!good || !pairs.count('0') || !pairs.count('9'))
++					continue;
++				const size_t blank = pairs.count(' ') ? pairs[' '] : 0;
++				Places.assign(256, (int)blank);
++				for (const auto& pair : pairs)
++				{
++					if (pair.first < 256)
++						Places[pair.first] = (int)pair.second;
++				}
++				LogMessage("Font " + Name.ToString() + ": table for " + std::to_string(count) + " of " + std::to_string(total) + " letters" + (WidthsFit(Places.data()) ? "" : ", the widths look odd"));
++				return;
++			}
++		}
++	}
++
++	// Without a table: the usual order without what cannot be printed is told by the widths.
++	if (total < 95 || WidthsFit(nullptr))
++		return;
++	std::vector<int> close(256, 0);
++	for (int c = 33; c < 256; c++)
++	{
++		const int place = c < 127 ? c - 32 : c >= 160 ? c - 160 + 95 : 0;
++		close[c] = place < (int)total ? place : 0;
++	}
++	if (WidthsFit(close.data()))
++	{
++		Places = std::move(close);
++		std::string bytes;
++		for (size_t i = 0; i < rest.size() && i < 24; i++)
++			bytes += " " + std::to_string(rest[i]);
++		LogMessage("Font " + Name.ToString() + ": " + std::to_string(total) + " letters without the ones that cannot be printed. " + std::to_string(rest.size()) + " bytes behind:" + bytes);
++	}
++}
++
++// An M is wider than a point in every typeface that has letters of different widths.
++bool UFont::WidthsFit(const int* places) const
++{
++	const char* const pairs[] = { "M.", "W'", "m.", "wl", "mi", "@i", "0.", "Ml", "W!", "O,", "N:" };
++	int odd = 0;
++	for (const char* pair : pairs)
++	{
++		const FontCharacter* wide = CharacterAt(places ? places[(uint8_t)pair[0]] : (uint8_t)pair[0]);
++		const FontCharacter* thin = CharacterAt(places ? places[(uint8_t)pair[1]] : (uint8_t)pair[1]);
++		if (!wide || !thin || thin->USize <= 0 || wide->USize * 10 <= thin->USize * 13)
++			odd++;
++	}
++	return odd <= 1;
++}
++
++const FontCharacter* UFont::CharacterAt(size_t index, UTexture** texture) const
++{
++	for (const FontPage& page : pages)
++	{
++		if (index < page.Characters.size())
++		{
++			if (texture)
++				*texture = page.Texture;
++			return &page.Characters[index];
++		}
++		index -= page.Characters.size();
++	}
++	return nullptr;
++}
++
+ void UFont::Save(PackageStreamWriter* stream)
+ {
+ 	if (stream->GetVersion() <= 63)
+@@ -104,14 +227,8 @@ FontGlyph UFont::GetGlyph(char c) const
+ 
+ FontGlyph UFont::FindGlyph(char c) const
+ {
+-	size_t index = c;
+-	for (auto& page : pages)
+-	{
+-		if (index < page.Characters.size())
+-		{
+-			return { page.Texture, page.Characters[index] };
+-		}
+-		index -= page.Characters.size();
+-	}
+-	return {};
++	const uint8_t letter = (uint8_t)c;
++	UTexture* texture = nullptr;
++	const FontCharacter* character = CharacterAt(Places.empty() ? letter : (size_t)Places[letter], &texture);
++	return character ? FontGlyph(texture, *character) : FontGlyph();
+ }
+diff --git a/src/SurrealEngine/SurrealEngine/Packages/Engine/Resources/UFont.h b/src/SurrealEngine/SurrealEngine/Packages/Engine/Resources/UFont.h
+index 998435b..c2cfb59 100644
+--- a/src/SurrealEngine/SurrealEngine/Packages/Engine/Resources/UFont.h
++++ b/src/SurrealEngine/SurrealEngine/Packages/Engine/Resources/UFont.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include "Textures/UTexture.h"
++#include <vector>
+ 
+ class UTexture;
+ 
+@@ -43,9 +44,19 @@ public:
+ 
+ 	FontGlyph GetGlyph(char c) const;
+ 
++	// False when the letters cannot be where they are looked for: the widths do not fit.
++	bool LettersInPlace() const { return WidthsFit(Places.empty() ? nullptr : Places.data()); }
++
+ private:
+ 	FontGlyph FindGlyph(char c) const;
++	const FontCharacter* CharacterAt(size_t index, UTexture** texture = nullptr) const;
++	bool WidthsFit(const int* places) const;
++	void ReadPlaces(ObjectStream* stream);
++
++	// Unreal 227 leaves out what a typeface does not have and stores where each letter went.
++	// Empty when every letter is at its own number.
++	std::vector<int> Places;
+ 
+ 	Array<FontPage> pages;
+-	int charactersPerPage;
++	int charactersPerPage = 0;
+ };
 diff --git a/src/SurrealEngine/SurrealEngine/Packages/Engine/Subsystems/USurrealAudioDevice.cpp b/src/SurrealEngine/SurrealEngine/Packages/Engine/Subsystems/USurrealAudioDevice.cpp
 index f6d52c0..16728cf 100644
 --- a/src/SurrealEngine/SurrealEngine/Packages/Engine/Subsystems/USurrealAudioDevice.cpp
@@ -20133,7 +20379,7 @@ index 0000000..02bc464
 +
 +bool IsHostileMonster(UPawn* pawn);
 diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/MenuFont.cpp b/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/MenuFont.cpp
-index 1b09663..13e078f 100644
+index 1b09663..2156979 100644
 --- a/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/MenuFont.cpp
 +++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleOverlay/MenuFont.cpp
 @@ -4,7 +4,16 @@
@@ -20162,7 +20408,7 @@ index 1b09663..13e078f 100644
  
  	struct AtlasGlyph
  	{
-@@ -65,6 +74,138 @@ namespace
+@@ -65,6 +74,140 @@ namespace
  		return FontFace.get();
  	}
  
@@ -20208,8 +20454,10 @@ index 1b09663..13e078f 100644
 +					{
 +						UFont* font = UObject::TryCast<UFont>(engine->packages->GetPackage("UWindowFonts")->GetUObject("Font", std::string(b ? "TahomaB" : "Tahoma") + size));
 +						const int height = font ? font->GetGlyph('H').VSize : 0;
-+						if (height > 0 && font->GetGlyph('H').Texture)
++						if (height > 0 && font->GetGlyph('H').Texture && font->LettersInPlace())
 +							fonts[b].push_back({ font, height });
++						else if (font)
++							LogMessage(std::string("Menu: not using ") + font->Name.ToString() + ", its letters are not where they should be");
 +					}
 +					catch (const std::exception&)
 +					{
@@ -20301,7 +20549,7 @@ index 1b09663..13e078f 100644
  	// The reader rasterises three subpixel samples per pixel column; averaging them back to one
  	// value gives plain grayscale coverage.
  	void AverageSubpixels(const TrueTypeGlyph& glyph, std::vector<uint8_t>& out, int& outWidth)
-@@ -93,33 +234,142 @@ namespace
+@@ -93,33 +236,142 @@ namespace
  		}
  	}
  
@@ -20452,7 +20700,7 @@ index 1b09663..13e078f 100644
  			g.Advance = (float)glyph.advanceWidth / 3.0f;
  			g.Bearing = (float)glyph.leftSideBearing / 3.0f;
  			g.Top = (float)glyph.yOffset;
-@@ -130,21 +380,37 @@ namespace
+@@ -130,21 +382,37 @@ namespace
  			AverageSubpixels(glyph, coverage[i], width);
  			if (width <= 0 || glyph.height <= 0)
  				continue;
@@ -20500,7 +20748,7 @@ index 1b09663..13e078f 100644
  		}
  
  		atlas->Width = AtlasPitch;
-@@ -183,17 +449,33 @@ namespace
+@@ -183,17 +451,33 @@ namespace
  		atlas->Info.bRealtimeChanged = true;
  
  		Atlas* result = atlas.get();
@@ -20537,7 +20785,7 @@ index 1b09663..13e078f 100644
  {
  	const float ui = render.GetUICanvasScale();
  	if (ui <= 0.0f || text.empty())
-@@ -202,13 +484,13 @@ void MenuFont::Draw(RenderSubsystem& render, const std::string& text, float x, f
+@@ -202,13 +486,13 @@ void MenuFont::Draw(RenderSubsystem& render, const std::string& text, float x, f
  	int pixels = (int)std::lround(height * ui);
  	pixels = std::max(6, std::min(pixels, 96));
  
@@ -20553,7 +20801,7 @@ index 1b09663..13e078f 100644
  
  	for (char ch : text)
  	{
-@@ -219,7 +501,7 @@ void MenuFont::Draw(RenderSubsystem& render, const std::string& text, float x, f
+@@ -219,7 +503,7 @@ void MenuFont::Draw(RenderSubsystem& render, const std::string& text, float x, f
  		const AtlasGlyph& g = atlas->Glyphs[i];
  		if (g.W > 0 && g.H > 0)
  		{
@@ -21768,10 +22016,10 @@ index 5a62bec..633e932 100644
  
 diff --git a/src/SurrealEngine/SurrealEngine/Utils/FaultGuard.cpp b/src/SurrealEngine/SurrealEngine/Utils/FaultGuard.cpp
 new file mode 100644
-index 0000000..3b3e5b2
+index 0000000..bd1e6e9
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/Utils/FaultGuard.cpp
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,86 @@
 +
 +#include "Precomp.h"
 +#include "FaultGuard.h"
@@ -21786,8 +22034,13 @@ index 0000000..3b3e5b2
 +
 +extern "C" void SurrealLogFault(EXCEPTION_POINTERS* info);
 +
++static const DWORD PassedOn = 0xE0000228;
++static int Waiting = 0;
++
 +static int WhichFaults(EXCEPTION_POINTERS* info)
 +{
++	if (info->ExceptionRecord->ExceptionCode == PassedOn)
++		return EXCEPTION_EXECUTE_HANDLER;
 +	if (info->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION && info->ExceptionRecord->ExceptionCode != EXCEPTION_INT_DIVIDE_BY_ZERO)
 +		return EXCEPTION_CONTINUE_SEARCH;
 +	// Something that keeps going wrong is not worth going on with.
@@ -21815,11 +22068,24 @@ index 0000000..3b3e5b2
 +{
 +	// The scripts that were running did not get to take themselves off the list.
 +	const size_t depth = Frame::Callstack.size();
++	const int waiting = Waiting;
++	struct Restore { int Value; ~Restore() { Waiting = Value; } } restore = { waiting };
++	Waiting++;
 +	if (RunCaught(work, data))
 +		return true;
 +	while (Frame::Callstack.size() > depth)
 +		Frame::Callstack.pop_back();
 +	return false;
++}
++
++bool FaultGuard::Active()
++{
++	return Waiting > 0;
++}
++
++void FaultGuard::PassOn()
++{
++	RaiseException(PassedOn, 0, 0, nullptr);
 +}
 +
 +#else
@@ -21830,13 +22096,22 @@ index 0000000..3b3e5b2
 +	return true;
 +}
 +
++bool FaultGuard::Active()
++{
++	return false;
++}
++
++void FaultGuard::PassOn()
++{
++}
++
 +#endif
 diff --git a/src/SurrealEngine/SurrealEngine/Utils/FaultGuard.h b/src/SurrealEngine/SurrealEngine/Utils/FaultGuard.h
 new file mode 100644
-index 0000000..45f94cc
+index 0000000..7a7f062
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/Utils/FaultGuard.h
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,24 @@
 +#pragma once
 +
 +#include <type_traits>
@@ -21854,8 +22129,12 @@ index 0000000..45f94cc
 +	// How often it happened since the game was started
 +	static int Faults;
 +
-+private:
 +	static bool RunRaw(void (*work)(void*), void* data);
++
++	// For work that goes on in another stack: whether somebody further out waits for faults, and
++	// telling him about one that was already written down.
++	static bool Active();
++	static void PassOn();
 +};
 diff --git a/src/SurrealEngine/SurrealEngine/Utils/Random.cpp b/src/SurrealEngine/SurrealEngine/Utils/Random.cpp
 index 9319cec..6048af5 100644
@@ -21893,6 +22172,311 @@ index 9319cec..6048af5 100644
 +	// UnrealScript expects the maximum itself never to come up.
 +	return std::min(Min + (Max - Min) * (float)((s_Generator() >> 8) / 16777216.0), Max);
  }
+diff --git a/src/SurrealEngine/SurrealEngine/Utils/StackRoom.cpp b/src/SurrealEngine/SurrealEngine/Utils/StackRoom.cpp
+new file mode 100644
+index 0000000..5b15f74
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/Utils/StackRoom.cpp
+@@ -0,0 +1,263 @@
++#include "Precomp.h"
++#include "StackRoom.h"
++#include "FaultGuard.h"
++#include "Logger.h"
++#include <cstdint>
++#include <exception>
++#include <string>
++
++#if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
++#define STACKROOM_FIBERS
++#include <windows.h>
++#elif defined(__linux__)
++#define STACKROOM_CONTEXTS
++#include <pthread.h>
++#include <sys/mman.h>
++#include <ucontext.h>
++#endif
++
++#if defined(STACKROOM_FIBERS) || defined(STACKROOM_CONTEXTS)
++namespace
++{
++	const size_t ExtraSize = 16 * 1024 * 1024;
++	const int MaxExtra = 3;
++
++	struct Extra
++	{
++		bool Made = false;
++		void (*Work)(void*) = nullptr;
++		void* Data = nullptr;
++		std::exception_ptr Error;
++		bool Faulted = false;
++#if defined(STACKROOM_FIBERS)
++		void* Self = nullptr;
++		void* Caller = nullptr;
++#else
++		void* Memory = nullptr;
++		ucontext_t Self = {}, Caller = {};
++#endif
++	};
++	Extra Extras[MaxExtra];
++	int InUse = 0;		// how many of them are running, one inside the other
++
++	void RunCatching(void* data)
++	{
++		Extra& extra = *static_cast<Extra*>(data);
++		// An error cannot pass from one stack to another by itself.
++		try
++		{
++			extra.Work(extra.Data);
++		}
++		catch (...)
++		{
++			extra.Error = std::current_exception();
++		}
++	}
++
++	void DoWork(Extra& extra)
++	{
++		extra.Faulted = FaultGuard::Active() ? !FaultGuard::RunRaw(RunCatching, &extra) : (RunCatching(&extra), false);
++	}
++}
++#endif
++
++#if defined(STACKROOM_FIBERS)
++
++namespace
++{
++	typedef void(WINAPI* FiberStart)(void*);
++	struct System
++	{
++		void(WINAPI* Limits)(PULONG_PTR, PULONG_PTR) = nullptr;
++		void*(WINAPI* Convert)(void*, DWORD) = nullptr;
++		void*(WINAPI* Create)(SIZE_T, SIZE_T, DWORD, FiberStart, void*) = nullptr;
++		void(WINAPI* Switch)(void*) = nullptr;
++		BOOL(WINAPI* Guarantee)(PULONG) = nullptr;
++
++		System()
++		{
++			Find(Limits, "GetCurrentThreadStackLimits");
++			Find(Convert, "ConvertThreadToFiberEx");
++			Find(Create, "CreateFiberEx");
++			Find(Switch, "SwitchToFiber");
++			Find(Guarantee, "SetThreadStackGuarantee");
++		}
++
++		template<typename T> static void Find(T& function, const char* name)
++		{
++			for (const wchar_t* library : { L"kernelbase.dll", L"kernel32.dll" })
++			{
++				HMODULE module = GetModuleHandleW(library);
++				if (!function && module)
++					function = reinterpret_cast<T>(reinterpret_cast<void*>(GetProcAddress(module, name)));
++			}
++		}
++	};
++	const System& Sys()
++	{
++		static const System system;
++		return system;
++	}
++
++	DWORD Thread = 0;
++	void* Base = nullptr;
++
++	void WINAPI ExtraStart(void* data)
++	{
++		Extra& extra = *static_cast<Extra*>(data);
++		if (Sys().Guarantee)
++		{
++			ULONG size = 128 * 1024;
++			Sys().Guarantee(&size);
++		}
++		while (true)
++		{
++			DoWork(extra);
++			Sys().Switch(extra.Caller);
++		}
++	}
++}
++
++size_t StackRoom::Left()
++{
++	if (!Sys().Limits)
++		return SIZE_MAX;
++	ULONG_PTR low = 0, high = 0;
++	Sys().Limits(&low, &high);
++	const ULONG_PTR here = reinterpret_cast<ULONG_PTR>(&low);
++	return here > low && here <= high ? (size_t)(here - low) : SIZE_MAX;
++}
++
++bool StackRoom::RunElsewhere(void (*work)(void*), void* data)
++{
++	const System& sys = Sys();
++	if (!sys.Convert || !sys.Create || !sys.Switch || InUse >= MaxExtra)
++		return false;
++	if (!Base)
++	{
++		Base = sys.Convert(nullptr, 0);
++		Thread = GetCurrentThreadId();
++		LogMessage("Stack: " + std::to_string(Left() / 1024) + " KB left, going on in one of its own" + (Base ? "" : " did not work, error " + std::to_string(GetLastError())));
++	}
++	if (!Base || Thread != GetCurrentThreadId())
++		return false;
++
++	Extra& extra = Extras[InUse];
++	if (!extra.Made)
++	{
++		extra.Self = sys.Create(64 * 1024, ExtraSize, 0, ExtraStart, &extra);
++		if (!extra.Self)
++		{
++			LogMessage("Stack: another one could not be made, error " + std::to_string(GetLastError()));
++			return false;
++		}
++		extra.Made = true;
++	}
++	extra.Work = work;
++	extra.Data = data;
++	extra.Error = nullptr;
++	extra.Faulted = false;
++	extra.Caller = InUse > 0 ? Extras[InUse - 1].Self : Base;
++	InUse++;
++	sys.Switch(extra.Self);
++	InUse--;
++	if (extra.Faulted)
++		FaultGuard::PassOn();
++	if (extra.Error)
++	{
++		std::exception_ptr error = extra.Error;
++		extra.Error = nullptr;
++		std::rethrow_exception(error);
++	}
++	return true;
++}
++
++#elif defined(STACKROOM_CONTEXTS)
++
++namespace
++{
++	void ExtraStart()
++	{
++		Extra& extra = Extras[InUse - 1];
++		while (true)
++		{
++			DoWork(extra);
++			swapcontext(&extra.Self, &extra.Caller);
++		}
++	}
++}
++
++size_t StackRoom::Left()
++{
++	static thread_local uintptr_t low = 0, high = 0;
++	if (!high)
++	{
++		pthread_attr_t attr;
++		void* address = nullptr;
++		size_t size = 0;
++		if (pthread_getattr_np(pthread_self(), &attr) == 0)
++		{
++			pthread_attr_getstack(&attr, &address, &size);
++			pthread_attr_destroy(&attr);
++		}
++		low = reinterpret_cast<uintptr_t>(address);
++		high = low + size;
++	}
++	int here = 0;
++	const uintptr_t at = reinterpret_cast<uintptr_t>(&here);
++	if (at > low && at <= high)
++		return at - low;
++	for (const Extra& extra : Extras)
++	{
++		const uintptr_t bottom = reinterpret_cast<uintptr_t>(extra.Memory);
++		if (extra.Made && at > bottom && at <= bottom + ExtraSize)
++			return at - bottom;
++	}
++	return SIZE_MAX;
++}
++
++bool StackRoom::RunElsewhere(void (*work)(void*), void* data)
++{
++	if (InUse >= MaxExtra)
++		return false;
++	Extra& extra = Extras[InUse];
++	if (!extra.Made)
++	{
++		LogMessage("Stack: " + std::to_string(Left() / 1024) + " KB left, going on in one of its own");
++		extra.Memory = mmap(nullptr, ExtraSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
++		if (extra.Memory == MAP_FAILED || getcontext(&extra.Self) != 0)
++			return false;
++		extra.Self.uc_stack.ss_sp = extra.Memory;
++		extra.Self.uc_stack.ss_size = ExtraSize;
++		extra.Self.uc_link = nullptr;
++		makecontext(&extra.Self, ExtraStart, 0);
++		extra.Made = true;
++	}
++	extra.Work = work;
++	extra.Data = data;
++	extra.Error = nullptr;
++	InUse++;
++	swapcontext(&extra.Caller, &extra.Self);
++	InUse--;
++	if (extra.Error)
++	{
++		std::exception_ptr error = extra.Error;
++		extra.Error = nullptr;
++		std::rethrow_exception(error);
++	}
++	return true;
++}
++
++#else
++
++size_t StackRoom::Left()
++{
++	return SIZE_MAX;
++}
++
++bool StackRoom::RunElsewhere(void (*)(void*), void*)
++{
++	return false;
++}
++
++#endif
+diff --git a/src/SurrealEngine/SurrealEngine/Utils/StackRoom.h b/src/SurrealEngine/SurrealEngine/Utils/StackRoom.h
+new file mode 100644
+index 0000000..ea1af2d
+--- /dev/null
++++ b/src/SurrealEngine/SurrealEngine/Utils/StackRoom.h
+@@ -0,0 +1,30 @@
++#pragma once
++
++#include <cstddef>
++#include <type_traits>
++
++// Scripts that call each other a few hundred times deep need more stack than a thread of the console
++// has: somebody who carries many things is enough, as every one of them is asked by the one before.
++// When little is left the work goes on in a stack of its own.
++class StackRoom
++{
++public:
++	// False when there was no room and none could be made. Nothing was run then.
++	template<typename F> static bool Run(F&& work)
++	{
++		if (Left() >= Reserve)
++		{
++			work();
++			return true;
++		}
++		return RunElsewhere([](void* data) { (*static_cast<typename std::remove_reference<F>::type*>(data))(); }, &work);
++	}
++
++	static size_t Left();
++
++private:
++	static bool RunElsewhere(void (*work)(void*), void* data);
++
++	// What the engine may need below a script: tracing, spawning, loading, and writing the log
++	static constexpr size_t Reserve = 288 * 1024;
++};
 diff --git a/src/SurrealEngine/SurrealEngine/VM/Bytecode.cpp b/src/SurrealEngine/SurrealEngine/VM/Bytecode.cpp
 index 5ef79b4..a61ec48 100644
 --- a/src/SurrealEngine/SurrealEngine/VM/Bytecode.cpp
@@ -22182,7 +22766,7 @@ index bf083e6..66b7b80 100644
 +	virtual void Expr(NewInstructionExpression* expr) = 0;
  };
 diff --git a/src/SurrealEngine/SurrealEngine/VM/Frame.cpp b/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
-index a5fac40..1f13241 100644
+index a5fac40..9b00461 100644
 --- a/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
 +++ b/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
 @@ -1,5 +1,8 @@
@@ -22194,7 +22778,17 @@ index a5fac40..1f13241 100644
  #include "Frame.h"
  #include "Bytecode.h"
  #include "ExpressionEvaluator.h"
-@@ -17,6 +20,19 @@ std::function<void()> Frame::RunDebugger;
+@@ -10,13 +13,29 @@
+ #include "Engine.h"
+ #include "Package/PackageManager.h"
+ #include "Utils/AlignedAlloc.h"
++#include "Utils/Exception.h"
++#include "Utils/StackRoom.h"
+ #include "Commandlet/VM/DisassemblyCommandlet.h"
+ #include <cassert>
++#include <algorithm>
+ 
+ std::function<void()> Frame::RunDebugger;
  Array<Breakpoint> Frame::Breakpoints;
  Array<Trace> Frame::Traces;
  Array<Frame*> Frame::Callstack;
@@ -22209,12 +22803,12 @@ index a5fac40..1f13241 100644
 +	std::string names;
 +	for (size_t i = 0; i < 6 && i < Callstack.size(); i++)
 +		names += (i > 0 ? " < " : "") + Callstack[Callstack.size() - 1 - i]->GetName();
-+	LogMessage("Scripts call each other without end, stopped: " + names);
++	LogMessage("Scripts call each other without end, stopped " + std::to_string(Callstack.size()) + " deep: " + names);
 +}
  FrameRunState Frame::RunState = FrameRunState::Running;
  Frame* Frame::StepFrame = nullptr;
  Expression* Frame::StepExpression = nullptr;
-@@ -39,6 +55,7 @@ void Frame::SetState(UStruct* func)
+@@ -39,10 +58,11 @@ void Frame::SetState(UStruct* func)
  {
  	DeinitVariables();
  	Func = func;
@@ -22222,7 +22816,21 @@ index a5fac40..1f13241 100644
  	InitVariables();
  }
  
-@@ -309,6 +326,13 @@ std::string Frame::GetCallstack()
+-#define VM_VARIABLE_STACK_CAPACITY (1024*1024)
++#define VM_VARIABLE_STACK_CAPACITY (4*1024*1024)
+ static Array<size_t> VariableStackAllocations;
+ static size_t VariableStackOffset = 0;
+ static char VariableStack[VM_VARIABLE_STACK_CAPACITY];
+@@ -75,6 +95,8 @@ void Frame::InitVariables()
+ 			Variables = AlignedAlloc(Func->StructAlignment, Func->StructSize);
+ 		else
+ 			Variables = VMVariableStackAlloc(Func->StructAlignment, Func->StructSize);
++		if (!Variables && !IsStateFrame)
++			Exception::Throw("No room for the variables of " + Func->Name.ToString());
+ 
+ 		if (!Func->IsNativeFunc)
+ 		{
+@@ -309,6 +331,13 @@ std::string Frame::GetCallstack()
  
  ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<ExpressionValue>& args)
  {
@@ -22236,7 +22844,7 @@ index a5fac40..1f13241 100644
  	if (!instance)
  	{
  		LogMessage("Accessed None when calling " + func->Name.ToString());
-@@ -345,7 +369,8 @@ ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<
+@@ -345,7 +374,8 @@ ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<
  				else
  				{
  					// Trailing optional args may be missing.
@@ -22246,7 +22854,18 @@ index a5fac40..1f13241 100644
  				}
  
  				argindex++;
-@@ -371,7 +396,8 @@ ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<
+@@ -353,7 +383,9 @@ ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<
+ 		}
+ 
+ 		// Run the function
+-		ExpressionValue result = frame.Run().Value;
++		ExpressionValue result = ExpressionValue::NothingValue();
++		if (!StackRoom::Run([&]() { result = frame.Run().Value; }) && !TooDeep)
++			GiveUp();
+ 
+ 		// Load the result from the frame local result variable
+ 		result.Load();
+@@ -371,7 +403,8 @@ ExpressionValue Frame::Call(UFunction* func, UObject* instance, const ArrayView<
  
  			if (AllFlags(prop->PropFlags, PropertyFlags::ReturnParm) && result.GetType() == ExpressionValueType::Nothing)
  			{
@@ -22256,7 +22875,7 @@ index a5fac40..1f13241 100644
  			}
  
  			if (AllFlags(prop->PropFlags, PropertyFlags::Parm))
-@@ -389,52 +415,108 @@ ExpressionValue Frame::CallNative(UFunction* func, UObject* instance, const Arra
+@@ -389,52 +422,108 @@ ExpressionValue Frame::CallNative(UFunction* func, UObject* instance, const Arra
  
  	auto frameArgs = (ExpressionValue*)frame.Variables;
  	int argindex = 0;
@@ -22375,7 +22994,7 @@ index a5fac40..1f13241 100644
  	}
  
  	ExpressionValue result = ExpressionValue::NothingValue();
-@@ -495,6 +577,8 @@ ExpressionEvalResult Frame::Run()
+@@ -495,6 +584,8 @@ ExpressionEvalResult Frame::Run()
  		return {};
  
  	ActiveCallStackFrame activeFrame(this);
@@ -22384,7 +23003,7 @@ index a5fac40..1f13241 100644
  
  	if (!Func->Code->Statements.empty())
  		StepExpression = Func->Code->Statements[StatementIndex];
-@@ -517,7 +601,11 @@ ExpressionEvalResult Frame::Run()
+@@ -517,7 +608,11 @@ ExpressionEvalResult Frame::Run()
  	while (true)
  	{
  		if (StatementIndex >= Func->Code->Statements.size())
@@ -22397,7 +23016,7 @@ index a5fac40..1f13241 100644
  
  		// Note: GotoState may change StatementIndex (jump to a different location) so we have to increment the index before executing the statement
  		size_t curStatementIndex = StatementIndex;
-@@ -582,8 +670,25 @@ ExpressionEvalResult Frame::Run()
+@@ -582,8 +677,25 @@ ExpressionEvalResult Frame::Run()
  
  		Expression* statement = Func->Code->Statements[curStatementIndex];
  		//ExpressionEvalResult result = ExpressionEvaluator::Eval(statement, Object, Object, Variables);
@@ -22425,7 +23044,7 @@ index a5fac40..1f13241 100644
  			return result;
  		switch (result.Result)
  		{
-@@ -658,7 +763,10 @@ ExpressionEvalResult Frame::Run()
+@@ -658,7 +770,10 @@ ExpressionEvalResult Frame::Run()
  			return result;
  		case StatementResult::Iterator:
  			if (!result.Iter)
@@ -22437,7 +23056,7 @@ index a5fac40..1f13241 100644
  			Iterators.push_back(std::move(result.Iter));
  			Iterators.back()->StartStatementIndex = curStatementIndex + 1;
  			Iterators.back()->EndStatementIndex = Func->Code->FindStatementIndex(result.JumpAddress);
-@@ -669,7 +777,10 @@ ExpressionEvalResult Frame::Run()
+@@ -669,7 +784,10 @@ ExpressionEvalResult Frame::Run()
  			break;
  		case StatementResult::IteratorNext:
  			if (Iterators.empty())
@@ -22449,7 +23068,7 @@ index a5fac40..1f13241 100644
  			if (Iterators.back()->Next())
  				StatementIndex = Iterators.back()->StartStatementIndex;
  			else
-@@ -677,7 +788,10 @@ ExpressionEvalResult Frame::Run()
+@@ -677,7 +795,10 @@ ExpressionEvalResult Frame::Run()
  			break;
  		case StatementResult::IteratorPop:
  			if (Iterators.empty())
@@ -22461,7 +23080,33 @@ index a5fac40..1f13241 100644
  			Iterators.pop_back();
  			break;
  		case StatementResult::AccessedNone:
-@@ -1930,6 +2044,8 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
+@@ -724,7 +845,10 @@ void Frame::ProcessSwitch(const ExpressionValue& condition)
+ 	}
+ }
+ 
+-#define MAX_VMSTACK_DEPTH 1000
++// Each waiting call keeps a few of these. MaxDepth of them have to fit, with room for the arguments
++// of one more.
++#define MAX_VMSTACK_DEPTH 16384
++#define VMSTACK_SPARE 1024
+ 
+ struct alignas(ExpressionValue) ExpressionValueMemory
+ {
+@@ -771,6 +895,13 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
+ 	int enterValueEnd = vmstack.valueEnd;
+ 	int enterContextEnd = vmstack.contextEnd;
+ 
++	if (std::max({ enterExprEnd, enterValueEnd, enterContextEnd }) > MAX_VMSTACK_DEPTH - VMSTACK_SPARE)
++	{
++		if (!TooDeep)
++			GiveUp();
++		return {};
++	}
++
+ 	try
+ 	{
+ 		ExpressionEvalResult result;
+@@ -1930,6 +2061,8 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
  				{
  					PopContext();
  					auto funcExpr = static_cast<FinalFunctionExpression*>(expr);
@@ -22470,7 +23115,7 @@ index a5fac40..1f13241 100644
  					ArrayView<ExpressionValue> funcArgs((ExpressionValue*)vmstack.value[vmstack.valueEnd - funcExpr->Args.size()].buffer, funcExpr->Args.size());
  
  					auto callresult = Frame::Call(funcExpr->Func, context, funcArgs);
-@@ -2070,11 +2186,52 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
+@@ -2070,11 +2203,52 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
  				}
  				break;
  
@@ -22528,7 +23173,7 @@ index a5fac40..1f13241 100644
  			case ExpressionType::FunctionArguments:
  				PushValue(ExpressionValue::NothingValue());
 diff --git a/src/SurrealEngine/SurrealEngine/VM/Frame.h b/src/SurrealEngine/SurrealEngine/VM/Frame.h
-index 62386fa..4677fa5 100644
+index 62386fa..39d0981 100644
 --- a/src/SurrealEngine/SurrealEngine/VM/Frame.h
 +++ b/src/SurrealEngine/SurrealEngine/VM/Frame.h
 @@ -66,6 +66,12 @@ public:
@@ -22538,7 +23183,7 @@ index 62386fa..4677fa5 100644
 +
 +	// Functions that call each other without end. All of them stop at once, or each of those that
 +	// are waiting would start over with its next statement.
-+	static constexpr size_t MaxDepth = 400;
++	static constexpr size_t MaxDepth = 1000;
 +	static bool TooDeep;
 +	static void GiveUp();
  	static FrameRunState RunState;
@@ -24671,7 +25316,7 @@ index 0000000..d9c8da8
 +if __name__ == '__main__':
 +    sys.exit(main())
 diff --git a/uwp/AppxManifest.xml b/uwp/AppxManifest.xml
-index b128687..9bb269b 100644
+index b128687..935e8b2 100644
 --- a/uwp/AppxManifest.xml
 +++ b/uwp/AppxManifest.xml
 @@ -8,7 +8,7 @@
@@ -24679,7 +25324,7 @@ index b128687..9bb269b 100644
        Name="Rockso85.SurrealX"
        Publisher="CN=SurrealUWPDev"
 -      Version="1.0.0.0"
-+      Version="1.0.24.0"
++      Version="1.0.25.0"
        ProcessorArchitecture="x64" />
  
    <Properties>
@@ -275336,7 +275981,7 @@ index 2ad4f5b..199ad5a 100644
          catch (winrt::hresult_error const& e)
          {
 diff --git a/uwp/src/engine_entry.cpp b/uwp/src/engine_entry.cpp
-index 474d721..647a805 100644
+index 474d721..3f35355 100644
 --- a/uwp/src/engine_entry.cpp
 +++ b/uwp/src/engine_entry.cpp
 @@ -3,6 +3,7 @@
@@ -275347,7 +275992,7 @@ index 474d721..647a805 100644
  
  #include <cstdio>
  #include <cwchar>
-@@ -41,6 +42,16 @@ extern "C" void SurrealStageLog(const char* msg)
+@@ -41,6 +42,17 @@ extern "C" void SurrealStageLog(const char* msg)
  	}
  }
  
@@ -275358,13 +276003,14 @@ index 474d721..647a805 100644
 +	int count = 0;
 +	for (auto it = Frame::Callstack.rbegin(); it != Frame::Callstack.rend() && count < 6; ++it, ++count)
 +		all += (all.empty() ? "" : " < ") + (*it)->GetName();
++	all = std::to_string(Frame::Callstack.size()) + " deep: " + all;
 +	strncpy_s(text, size, all.c_str(), _TRUNCATE);
 +}
 +
  extern "C" int SurrealConsoleMain()
  {
  	SurrealStageLog("entry: console main entered");
-@@ -55,8 +66,16 @@ extern "C" int SurrealConsoleMain()
+@@ -55,8 +67,16 @@ extern "C" int SurrealConsoleMain()
  	// arguments so play starts on the map rather than in Unreal's menu.
  	Array<std::string> args;
  	args.push_back("SurrealEngine");
