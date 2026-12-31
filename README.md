@@ -8,7 +8,8 @@ This repository holds a patch for [Surreal X](https://github.com/Rockso85/Surrea
 There are no ready-made downloads here: you build the app with one click and install it yourself. Unreal
 Gold is not included. You need your own copy.
 
-What changed from version to version is in the [changelog](CHANGELOG.md).
+What changed from version to version is in the [changelog](CHANGELOG.md), and
+everything that is different from Surreal X is [listed below](#everything-that-is-different-from-surreal-x-100).
 
 ## What it does
 
@@ -25,6 +26,82 @@ What changed from version to version is in the [changelog](CHANGELOG.md).
 
 Everything that is not in the original game can be switched off. The preset **Original
 227** under **Options > Graphics** looks like Unreal 227 on a PC, without anything added.
+
+## Everything that is different from Surreal X 1.0.0
+
+This is the whole list, sorted by what it is about. The base is the first public Surreal X, commit `c9cdad4`.
+When each part came is in the [changelog](CHANGELOG.md).
+
+### Starting up and files
+- Opens straight into Unreal's own menu, with setup screens that show progress and speed.
+- The game can come from an FTP server at home and stays on the console. USB still works.
+- Several game folders to choose from, and **Get New Files** for what was added on the computer.
+- A page after a crash that says where to go on, and a way to send the log.
+
+### Versions of the game
+- Unreal Gold with OldUnreal's 227i patch, beside 226b. 227j and 227k load and play as an experiment.
+- From 227: particles and weather, static meshes, projectors, models with bones, water that makes waves, volumes,
+  lens flares and glows, sunlight, scripted textures and screens, its typefaces, and its functions for mods.
+- What one version has and another lacks no longer ends the game.
+- Campaigns that were made for Unreal Tournament and brought to 227 run as well.
+
+### Speed and memory
+- Drawing sets only what changed, and lighting and shadows are worked out on several cores.
+- The resolution adapts itself, or stays where you put it. A display shows frame rate and where the time goes.
+- Levels give their memory back, HD textures get smaller when it runs short, and saves and logs are written while
+  the game goes on.
+
+### Looks, each with a switch
+- Soft lighting that is traced again while you play, with light that bounces on and carries colors.
+- Shadows with the right shape from every lamp near by, also under characters and things.
+- Haze that glows, beams of light, glow, soft corners, relief, better water, moving skies, floors that mirror.
+- More pixels than the screen has, smoother edges, sharper textures in the distance, HD textures.
+- Presets, one of them as Unreal 227 looks on a PC.
+
+### Menus
+- Laid out like Unreal Gold's own, in several of its looks, with explanations for every setting.
+- A console that shows everything as it comes in, with an explained list of commands and what can follow them.
+- An inventory page, a page after dying, Player Setup with characters, skins and team, save slots and autosaves.
+
+### Controls
+- Every button can be set. Weapon wheel, dodge button, adjustable sticks.
+- Help with aiming, more of it for small creatures, and shots that go to the crosshair, as choices.
+- A camera behind the player, with distance and side.
+- A number pad for doors that ask for a security code.
+
+### Playing
+- Come back in the same level after dying, as in co-op, or load the last save, or ask.
+- The GemDagger's shop: supplies, guns, upgrades, with frags from kills as money and prices that follow what a gun
+  can do.
+- Extra enemies, elites with traits, named bosses, exchanged creatures and guns, and drops, each with a slider.
+- Smarter creatures that notice, chase and find a way around, and creatures that no longer hang.
+- Nali who open the way come back when they are killed, if you want.
+- Names and health above creatures.
+- Two packs made for this version: RiftPack, six guns and six creatures, and HomagePack, six guns.
+
+### Campaigns and mods
+- Campaigns, mods, mutators, game types and player models in the folder are found without any list. Campaigns get
+  their own rules.
+- Everything can be switched: a mod, one gun or creature of it, a mutator, and the settings that mods have.
+- Look inside a mod, with turning models, and try what is in it.
+- Descriptions for guns, creatures, items and mutators, from their own texts, from their scripts, or written here.
+- Sets of mods, creature swaps, and taming for guns that are far too strong.
+- Mutators work as in the real game, and those that get in each other's way are pointed out.
+
+### Online
+- A list of running servers, with players and ping, and joining those with Unreal 227.
+- What you do not have is fetched while joining, and mods on servers are understood.
+- Servers with a GemDagger: their goods show up in the shop and are bought there.
+- Host co-op or matches for other consoles and PCs, at home or over the internet.
+
+### Repairs to the game itself
+- Doors, lifts and triggers behave as in the original, and walking over steps, sills and slopes is smooth.
+- Boots, amplifiers and other things that run out do so, music goes on, and sounds are heard where they should be.
+- Broken scripts stop themselves and not the game. Many more functions of the script language work.
+
+### For the computer
+- `more-mods.py` and `hd-textures.py`, explained below.
+- A workflow that builds the app from the source and this patch.
 
 ## Build it
 
@@ -109,8 +186,10 @@ python3 hd-textures.py --size 1024                 keeps pictures up to that siz
 ## Playing online
 
 **Game > Online Servers** shows who is playing. A joins, X keeps a server in a list of your own, and servers
-can be typed in by address. A server decides what may be used on it, so the shop, saves and extra enemies
-rest while you are there. If a server does not hand out one of its files, the window names it, and you can
+can be typed in by address. A server decides what may be used on it, so our own shop, saves and extra
+enemies rest while you are there. If the server hands out GemDaggers, carry one: the shop button then shows what
+that server sells, for the frags you have there. Such servers know you by a password, which this build makes up
+once and keeps. If a server does not hand out one of its files, the window names it, and you can
 put it into the game folder yourself.
 
 Joining was tested with dedicated servers of Unreal 227i and 227k. Servers of older versions are listed but

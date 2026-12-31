@@ -6,6 +6,22 @@ together from the patches themselves: every version that is in the history of th
 compared with the one before it. Numbers that are missing were test builds or went straight into the
 next one.
 
+## 2.3.1 (31 December 2026)
+
+**Fixed**
+- Doors that ask for a security code, in Operation: Na Pali and Xidia: a number pad stands beside the game's window.
+  Until now there was no way to answer with a controller, and one could not go on.
+- Mods that store their settings for later could end the game, among them the tutorial of Operation: Na Pali.
+
+**New**
+- The shop works on servers with a GemDagger. It asks the server what it sells and buys it for the frags you have
+  there. Checked against the GemDagger of the Aura pack on a real 227i server.
+- Such servers ask for a password to know you by. If you have none, one is made up once and kept.
+
+**Changed**
+- The shop looks like the other windows of the menu, with departments as tabs.
+- The README lists everything that is different from Surreal X 1.0.0.
+
 ## 2.3.0 (31 December 2026)
 
 **Fixed**
