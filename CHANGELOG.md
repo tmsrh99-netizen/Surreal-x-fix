@@ -6,6 +6,58 @@ together from the patches themselves: every version that is in the history of th
 compared with the one before it. Numbers that are missing were test builds or went straight into the
 next one.
 
+## 2.1.0 (30 December 2026)
+
+This one is about Unreal 227i: what its levels and mods can use and this build did not have yet. Where it was
+possible, it was compared with the real game.
+
+**Models with bones**
+- They are drawn and move. Until now they were invisible, like the War Machine and the new Xan of
+  SkeletalChars.
+- Scripts can bend, stretch and move single bones, play a movement on a part of the body, and hang things on a
+  bone. Weapons are held by the hand.
+
+**Water and moving shapes**
+- Water surfaces of 227 make waves, and splash where something falls in.
+- Models whose shape follows a moving picture.
+- Zones that scripts move around, like water that rises.
+- Movers that turn can push along whoever stands in the way.
+
+**Light and glow**
+- Glows around lamps with beams and reflections in the lens, and the glow of the sun. The glow of ordinary
+  lamps comes and goes softly in 227.
+- Sunlight that falls the same way everywhere, lamps with a reach of their own, and the finished lamp light
+  that 227's editor stores with static meshes.
+- Colours that a level gives to single things, and fog that belongs to a room.
+- Surfaces that mirror a picture of the room.
+
+**Pictures**
+- Textures that move, turn, fade, are mixed from others or are painted by scripts, also in full colour.
+- Decals and textures that end at their edges instead of repeating.
+- Screens and HUDs can show a view from somewhere else, turned and raised pictures, and triangles.
+- Mirrors, portals and screens with a look of their own.
+
+**For mods**
+- Mods can join in without replacing the player: hear what he is about to do, and draw over the HUD.
+- Volumes, one-sided walls, and blockers that choose whom they stop.
+- Functions for saved games, travelling to the next level, log files, languages and hooks into other
+  functions.
+- Creatures that are told to can see through glass and grates.
+- Pictures and sounds that a mod loads by their full name, with the group in it, are found.
+- `HasAnim` no longer claims that a model has movements it does not have.
+
+**Known limits**
+- Sunlight did not match the real game in the one comparison that was made, and mirroring surfaces are off when
+  the view is turned. No level that was looked at uses either.
+- A bone that a script hangs on another one ends up in a different place than in 227i.
+- Reverb set by a zone is not there.
+- All of this was tested on a PC. The part of it that draws on the Xbox could only be compiled.
+
+**Left out for good:** the level editor, web administration, recording demos, and the anti-cheat of 227.
+
+**Not yet, all of it only in 227j and 227k:** terrain, vehicles and ragdolls, grass, ropes and cloth, physics of
+solid objects, heads and feet that follow the ground, levels inside levels, lip sync, and some script functions.
+
 ## 2.0.0 (30 December 2026)
 
 A new first number, because this is hardly the program anymore that 1.0.0 was: online play, campaigns,

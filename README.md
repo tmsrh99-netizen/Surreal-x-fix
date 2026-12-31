@@ -140,8 +140,9 @@ on a PC; it has not been tried between real consoles yet.
 
 - 227j and 227k change from build to build. Keep a folder with 226b or 227i as well.
 - Mods are as good as their makers left them. If one misbehaves, switch it off under **Mods**.
-- Still missing from 227: terrain, fluid surfaces, ropes and cloth, bones that scripts move, the web
-  administration and the level editor.
+- Missing on purpose: the level editor, web administration, recording demos, and the anti-cheat of 227.
+- Not there yet, all of it only in the experimental 227j and 227k: terrain, vehicles and ragdolls, grass, ropes
+  and cloth, physics of solid objects, and levels inside levels.
 
 ## Credits and licence
 
