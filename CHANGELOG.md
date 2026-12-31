@@ -6,6 +6,36 @@ together from the patches themselves: every version that is in the history of th
 compared with the one before it. Numbers that are missing were test builds or went straight into the
 next one.
 
+## 2.2.0 (31 December 2026)
+
+**Fixed**
+- Mods that replace creatures work as in the real game again. AKcoop2 stopped after the first creature, and its
+  own ones vanished because nobody asked it about them.
+- Mutators that lose the ones after them, like Celd2 and Celd3, no longer do: all that are on take part.
+- Joining a server no longer shows "You were killed".
+- The ping of a server is asked several times, and the quickest answer counts.
+- Old levels give most of their memory back, and the log no longer stays in memory. When memory runs short, HD
+  textures become smaller. That ended the game before.
+- A missing file is searched for once per level, not several times in every frame. That made levels with the
+  display of Unreal Tournament very slow when its fonts were missing.
+- Flying creatures find a way around a wall, and creatures that are told to shoot but have no movement for it
+  shoot anyway, like the Manta Hunter.
+- A crash when some old packages are loaded with 227j and k.
+
+**New**
+- "Helpers return" (Options, Game): Nali who open the way, as in Harobed Village, come back when they are killed.
+- "Our extras" (Options, Extras) switches everything off that this version adds to the gameplay. "With monster
+  mods" says whether our own enemies and swaps come on top of what a mutator does.
+- "Mod guns" has four strengths.
+- Campaigns, mods, mutators and player models that were copied into the folder are found without any list,
+  models of Unreal Tournament too. Mods found that way are off until you switch them on.
+- Descriptions for the guns, creatures and items of mods. They come from the texts that came with the mod, from
+  its scripts, or were written for this version. `more-mods.py` keeps those texts now.
+- The settings of mods also show choices and rows of numbers.
+
+**Changed**
+- Shorter names in the settings, and the Rates page is now called Extras.
+
 ## 2.1.0 (30 December 2026)
 
 This one is about Unreal 227i: what its levels and mods can use and this build did not have yet. Where it was

@@ -806,6 +806,13 @@ def unpack(archive, into):
             if os.path.splitext(f)[1].lower() in FOLDERS and not os.path.islink(path) and not NOT_MINE.match(f): files.setdefault(f.lower(), path)
     return files
 
+def notes(into):
+    """The texts that came with a mod. The menu shows what they say about its guns and creatures."""
+    for d, _, names in os.walk(os.path.join(into, 'raw')):
+        for f in sorted(names):
+            path = os.path.join(d, f)
+            if f.lower().endswith('.txt') and not os.path.islink(path) and 40 < os.path.getsize(path) < 200000: yield path
+
 def download(url, target, size, digest, label='', kind='sha1'):
     """Goes on where it stopped, because some of these are big."""
     for _ in range(4):
@@ -1005,6 +1012,16 @@ class Game:
             out.append('Object=(Name=%s,Class=Class,MetaClass=Engine.%s,Description="%s")' % (full, meta, label.replace('"', "'").replace(';', ',')))
         return out
 
+    def keep_notes(self, key, into):
+        folder = os.path.join(self.root, 'ModNotes')      # the Xbox does not copy the Help folder
+        for path in notes(into):
+            os.makedirs(folder, exist_ok=True)
+            dst = os.path.join(folder, '%s-%s' % (key, os.path.basename(path)))
+            shutil.copyfile(path, dst); os.chmod(dst, 0o644)
+            name = os.path.relpath(dst, self.root)
+            if name not in self.done[key]: self.done[key].append(name)
+        self.save()
+
     def install(self, key, shelf, files, force, kind='both'):
         if key in self.done: self.remove(key, quiet=True)
         added, problems = [], {}
@@ -1169,6 +1186,7 @@ def main():
                     shelf = mod[2] if mod else hand[1] if hand else os.path.splitext(os.path.basename(file))[0].replace('_', ' ')
                     kind = mod[1] if mod else hand[5] if hand else 'both'
                     result = game.install(key, shelf, files, force or kind == 'campaign', kind) if files else 'left out: nothing for Unreal in it'
+                    if key in game.done: game.keep_notes(key, into)
             except Exception as e: result = 'left out: %s' % e
         failed += result.startswith('left out'); say('  %-13s %s' % (key or os.path.basename(file), result))
     if any(key == k and k in game.done for key, _, _ in jobs for k in MAPS): say('\nThe levels are under New Game, Any level.')
