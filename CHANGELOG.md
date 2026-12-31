@@ -6,6 +6,33 @@ together from the patches themselves: every version that is in the history of th
 compared with the one before it. Numbers that are missing were test builds or went straight into the
 next one.
 
+## 2.4.0 (31 December 2026)
+
+**New, all of it for Unreal 227k**
+- Solid objects: the boxes, barrels, vases, chairs and tables of 227k fall, tumble, pile up, float, break, and can be
+  pushed, shot, stood on, carried and thrown. The joints that scripts can put between them work as well: hinges,
+  sockets, fixed ones, and ones that hold only some directions.
+- Vehicles for mods that bring some: on wheels, on tracks, hovering, helicopters and planes, and the repulsors that keep
+  things afloat.
+- Ropes that hang, swing in the wind, lie on things and can be cut.
+- Land made of heights, with several textures painted over each other, holes in it, and solid to everything.
+- Grass that stands upright and sways.
+- Models that wobble when something touches them.
+- Limbs that reach for a point, feet that stand on uneven ground, heads that turn to look, and jaws that move with a
+  voice, for models with bones.
+- What 227k tells a script about how somebody moves: which way, whether running, crouching, swimming, jumping or dodging.
+
+**Fixed**
+- Scripts that look along a line for everything in the way were told the wrong places where it was hit. This concerns
+  all versions of the game.
+
+Boxes, grass and the shape of land were measured against the real 227k, ropes in part. Joints and vehicles behave wildly
+there, so they follow its documentation. No map with land and no mod with vehicles was at hand: test pieces had to do. Helicopters, planes, feet on uneven ground and
+jaws that move with a voice have not been tried yet.
+
+**Not yet, all of it only in 227j and 227k:** bodies that go limp (they fall in one piece), plants scattered over land,
+levels inside levels, and the database for mods.
+
 ## 2.3.2 (31 December 2026)
 
 **Fixed**

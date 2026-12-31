@@ -42,6 +42,8 @@ When each part came is in the [changelog](CHANGELOG.md).
 - Unreal Gold with OldUnreal's 227i patch, beside 226b. 227j and 227k load and play as an experiment.
 - From 227: particles and weather, static meshes, projectors, models with bones, water that makes waves, volumes,
   lens flares and glows, sunlight, scripted textures and screens, its typefaces, and its functions for mods.
+- From 227k: boxes and barrels that fall and can be pushed, carried and thrown, vehicles, ropes, land with painted
+  textures, swaying grass, and limbs, feet and heads that find their own way.
 - What one version has and another lacks no longer ends the game.
 - Campaigns that were made for Unreal Tournament and brought to 227 run as well.
 
@@ -221,8 +223,8 @@ on a PC; it has not been tried between real consoles yet.
 - 227j and 227k change from build to build. Keep a folder with 226b or 227i as well.
 - Mods are as good as their makers left them. If one misbehaves, switch it off under **Mods**.
 - Missing on purpose: the level editor, web administration, recording demos, and the anti-cheat of 227.
-- Not there yet, all of it only in the experimental 227j and 227k: terrain, vehicles and ragdolls, grass, ropes
-  and cloth, physics of solid objects, and levels inside levels.
+- Not there yet, all of it only in the experimental 227j and 227k: bodies that go limp, plants scattered over
+  land, levels inside levels, and the database for mods.
 
 ## Credits and licence
 
