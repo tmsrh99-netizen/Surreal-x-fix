@@ -6,6 +6,21 @@ together from the patches themselves: every version that is in the history of th
 compared with the one before it. Numbers that are missing were test builds or went straight into the
 next one.
 
+## 2.3.2 (31 December 2026)
+
+**Fixed**
+- **Leave Server** leaves. Until now the game knocked at the server again right away. Loading a save while on a
+  server leaves it as well.
+- What gets lost on the way is sent again. A packet that could not be read counted as arrived, and what was in it
+  was gone.
+- What you do goes to the server before the picture is drawn and not after, which is up to a whole frame sooner.
+- The shop on servers waits for the whole list, however long it takes, asks again if it broke off, and has the last
+  item too, which the GemDagger itself leaves out.
+- Servers can keep settings such as your password on the console: commands that name a class without its package,
+  like `set playerpawn password`, are understood.
+
+Checked on a real 227i server with a list of 200 items, also with one packet in seven thrown away.
+
 ## 2.3.1 (31 December 2026)
 
 **Fixed**
