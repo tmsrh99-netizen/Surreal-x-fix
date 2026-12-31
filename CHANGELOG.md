@@ -6,6 +6,24 @@ together from the patches themselves: every version that is in the history of th
 compared with the one before it. Numbers that are missing were test builds or went straight into the
 next one.
 
+## 2.3.0 (31 December 2026)
+
+**Fixed**
+- Joining a server with mods: you are a player there now, not an onlooker. 227 orders what it sends about a mod
+  by the identity of its files, which this version did not know. Checked against a real 227i server with AKcoop2,
+  Aura and Return to Na Pali.
+- Servers that wait for everybody to be ready hear it when you press fire.
+- Mods whose maker removed the source text, like AuraMusicBox, no longer fail to load.
+
+**New**
+- The console shows everything as it comes in: pickups and deaths, what the server says, what others say, your
+  commands and their answers. The right stick scrolls back through it, LT adds the log.
+- A new team in Player Setup counts at once, on servers too.
+- Mutators and rules say what they do: what becomes what, which values change and by how much, what happens at a
+  death or with time. It is read from their scripts, and those we know have a text of their own as well.
+- "Small targets" (Options, Controls): pupae, flies and other small creatures are easier to hit with a controller.
+- `more-mods.py --fonts` gets the fonts that campaigns made for Unreal Tournament show their text with.
+
 ## 2.2.0 (31 December 2026)
 
 **Fixed**

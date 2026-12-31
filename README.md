@@ -66,6 +66,7 @@ python3 more-mods.py <game folder> campaigns       installs all campaigns, about
 python3 more-mods.py <game folder> onp doom        installs only these
 python3 more-mods.py <game folder> ~/Downloads     installs mods you downloaded with the browser
 python3 more-mods.py <game folder> --227k          makes a second game folder with the 227k patch
+python3 more-mods.py <game folder> --fonts         gets the fonts that Unreal Tournament campaigns need
 python3 more-mods.py <game folder> --remove doom   takes one out again
 ```
 

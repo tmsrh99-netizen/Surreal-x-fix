@@ -9,6 +9,8 @@
     python3 more-mods.py ~/xbox-games/unreal mod.zip      installs one of them
     python3 more-mods.py ~/xbox-games/unreal --227k       makes a second game folder next to this one,
                                                           with the 227k patch that some mods need
+    python3 more-mods.py ~/xbox-games/unreal --fonts      gets the fonts of Unreal Tournament's display,
+                                                          for campaigns that were made for it
     python3 more-mods.py ~/xbox-games/unreal --remove doom    takes one out again ("all" for all)
 
 Run it on the computer with the FTP folder, then use "Get new files from server" on the Xbox.
@@ -1112,6 +1114,23 @@ def make_227k(root):
     say('Install mods into it with:  python3 more-mods.py "%s" ~/Downloads' % new)
     say('On the Xbox, choose it with Change Game Folder.')
 
+def get_fonts(root):
+    """The fonts of Unreal Tournament's display, which OldUnreal's 227k patch brings along"""
+    folder = subfolder(root, 'Textures'); name = 'LadderFonts.utx'
+    if find_file(folder, name): return say('%s is there already.' % name)
+    say('Downloading the 227k patch from OldUnreal, for one file in it...')
+    with tempfile.TemporaryDirectory() as tmp:
+        target = os.path.join(tmp, K_PATCH[0])
+        if not download(K_PATCH[3], target, K_PATCH[1], K_PATCH[2], '227k', 'sha256'): sys.exit('It could not be downloaded.')
+        with tarfile.open(target) as t:
+            for m in t:
+                if m.isfile() and os.path.basename(m.name).lower() == name.lower():
+                    dst = os.path.join(folder, name)
+                    with t.extractfile(m) as a, open(dst + '.new', 'wb') as b: shutil.copyfileobj(a, b)
+                    os.replace(dst + '.new', dst); os.chmod(dst, 0o644)
+                    return say('Done. Now choose "Get new files from server" on the Xbox.')
+    sys.exit('It was not in there.')
+
 def contents(archive):
     """The names of what is in an archive, without unpacking it if that is possible"""
     if is_zip(archive):
@@ -1143,6 +1162,7 @@ def main():
     if not os.path.isdir(root) or not any(f.lower() == 'system' for f in os.listdir(root)):
         sys.exit('There is no System folder in %s. Point me at the Unreal Gold folder.' % root)
     if '--227k' in sys.argv: return make_227k(root)
+    if '--fonts' in sys.argv: return get_fonts(root)
     game = Game(root)
     if remove:
         for key in (list(game.done) if args == ['all'] else args):
@@ -1170,6 +1190,8 @@ def main():
     if not seven_zip() and any(not (f or (m[8] if m else '.zip')).lower().endswith(('.zip', '.u', '.umod')) for _, m, f in jobs):
         sys.exit('Some of these are .7z files. Please run this first:  sudo apt install p7zip-full unar')
     failed = 0
+    if any(not m and not f for _, m, f in jobs) and not find_file(subfolder(root, 'Textures'), 'LadderFonts.utx'):
+        say('Campaigns made for Unreal Tournament show their text with its fonts. To get them:  python3 more-mods.py "%s" --fonts\n' % root)
     for key, mod, file in jobs:
         with tempfile.TemporaryDirectory(dir=root) as tmp:
             hand = None
