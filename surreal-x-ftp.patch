@@ -1,5 +1,5 @@
 diff --git a/README.md b/README.md
-index 372b761..5ba7bbe 100644
+index 372b761..f60689d 100644
 --- a/README.md
 +++ b/README.md
 @@ -7,17 +7,19 @@ maps, textures, sounds and music are read from your own Unreal Gold install on a
@@ -7,7 +7,7 @@ index 372b761..5ba7bbe 100644
  ## Status
  
 -1.0.0 is a playable single-player build. Working on hardware: boot to the campaign, level travel,
-+2.4.0 is a playable build, for one player, for joining servers and for hosting games. Working on hardware: boot to the campaign, level travel,
++2.4.1 is a playable build, for one player, for joining servers and for hosting games. Working on hardware: boot to the campaign, level travel,
  save and load, XAudio2 music and sound, gamepad movement and combat, rumble, and the console menu
  (new game, save, load, settings, quit).
  
@@ -31,7 +31,7 @@ index 372b761..5ba7bbe 100644
  4. **Deploy.**
  
 -        WinAppDeployCmd.exe install -file SurrealX-1.0.msix -ip <console-ip>
-+        WinAppDeployCmd.exe install -file SurrealX-2.4.0.msix -ip <console-ip>
++        WinAppDeployCmd.exe install -file SurrealX-2.4.1.msix -ip <console-ip>
  
     The first pairing also needs `-pin <pin>` from Dev Home → *Show Visual Studio Pin*; later
     deploys only need the IP.
@@ -15656,16 +15656,18 @@ index 0000000..3d9a8eb
 +};
 diff --git a/src/SurrealEngine/SurrealEngine/Net/EngineOnline.cpp b/src/SurrealEngine/SurrealEngine/Net/EngineOnline.cpp
 new file mode 100644
-index 0000000..ad65191
+index 0000000..0487182
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/Net/EngineOnline.cpp
-@@ -0,0 +1,255 @@
+@@ -0,0 +1,297 @@
 +#include "Precomp.h"
 +#include "UI/ConsoleMenu/Feed.h"
 +#include "UI/ConsoleMenu/ServerShop.h"
 +#include "Packages/Core/Named.h"
 +#include <random>
 +#include "Engine.h"
++#include "UI/ConsoleOverlay/EnemyBars.h"
++#include <chrono>
 +#include "Native/N227Services.h"
 +#include "NetHost.h"
 +#include "NetWorld.h"
@@ -15775,7 +15777,47 @@ index 0000000..ad65191
 +			BackFromServer("You have left the server.");
 +		return;
 +	}
++	// It can be worth to knock once more, after a while
++	static std::chrono::steady_clock::time_point knock;
++	static int knocks = 0;
++	static const NetWorld* waits = nullptr;
++	const auto now = std::chrono::steady_clock::now();
++	if (net->At == NetWorld::Playing)
++		knocks = 0;
++	if (net->At == NetWorld::Failed && net->RetryIn > 0 && knocks < 6)
++	{
++		if (waits != net)
++		{
++			waits = net;
++			knock = now + std::chrono::seconds(net->RetryIn);
++			EnemyBars::Notice(net->Problem);
++		}
++		if (now >= knock)
++		{
++			waits = nullptr;
++			knocks++;
++			const std::string name = OnlineName, password = OnlinePassword;
++			JoinServer(name, OnlineAddress, OnlinePort, password);
++		}
++		return;
++	}
++	if (net->At == NetWorld::Failed)
++	{
++		net->RetryIn = 0;		// enough of that
++		knocks = 0;
++	}
 +	net->Tick();
++	if (net->At == NetWorld::Downloading && net->Fetching >= 0 && LevelInfo && LevelInfo->NetMode() == NM_Client)
++	{
++		// Between two levels there is no window that tells it
++		static std::chrono::steady_clock::time_point told;
++		if (now - told > std::chrono::seconds(2))
++		{
++			told = now;
++			const NetWorld::Needed& file = net->Packages[net->Fetching];
++			EnemyBars::Notice("Getting " + (file.File.empty() ? file.Name : file.File) + ", " + std::to_string(net->Got >> 10) + (file.Size > 0 ? " of " + std::to_string(file.Size >> 10) : std::string()) + " KB");
++		}
++	}
 +	if (net->At == NetWorld::Ready)
 +	{
 +		net->At = NetWorld::Loading;
@@ -15796,7 +15838,7 @@ index 0000000..ad65191
 +		}
 +		return;
 +	}
-+	if (net->At == NetWorld::Failed && LevelInfo && LevelInfo->NetMode() == NM_Client)
++	if (net->At == NetWorld::Failed && net->RetryIn == 0 && LevelInfo && LevelInfo->NetMode() == NM_Client)
 +		BackFromServer(net->Problem.empty() ? "You have left the server." : net->Problem);
 +}
 +
@@ -15917,10 +15959,10 @@ index 0000000..ad65191
 +}
 diff --git a/src/SurrealEngine/SurrealEngine/Net/NetConnection.cpp b/src/SurrealEngine/SurrealEngine/Net/NetConnection.cpp
 new file mode 100644
-index 0000000..1f8400a
+index 0000000..fee3582
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/Net/NetConnection.cpp
-@@ -0,0 +1,328 @@
+@@ -0,0 +1,339 @@
 +#include "Precomp.h"
 +#include "NetConnection.h"
 +#include "Utils/Logger.h"
@@ -16166,7 +16208,18 @@ index 0000000..1f8400a
 +		const size_t count = in.Int(MaxPacket * 8);
 +		if (in.Failed || count > in.Left())
 +		{
-+			whole = false;
++			// It comes again when it is not confirmed. What cannot be read three times never will be, and would
++			// only hold up everything after it, and fill the line.
++			const int sequence = bunch.Reliable ? bunch.Sequence : 0;
++			whole = !in.Failed && ++Hopeless[{ bunch.Channel, sequence }] >= 3;
++			if (in.Failed)
++				whole = ++Hopeless[{ -1, 0 }] % 3 == 0;
++			if (whole)
++			{
++				Hopeless.erase({ bunch.Channel, sequence });
++				if (!in.Failed && bunch.Reliable && bunch.Sequence == Channels[bunch.Channel].In + 1)
++					Channels[bunch.Channel].In++;
++			}
 +			if (Unread++ < 20)
 +				LogMessage("Net: a packet that cannot be read: " + std::to_string(size) + " bytes, channel " + std::to_string(bunch.Channel) + (bunch.Reliable ? ", reliable" : "") + (bunch.Open ? ", opens" : "") + ", type " + std::to_string(bunch.Type) + ", wants " + std::to_string(count) + " of " + std::to_string(in.Left()) + " bits");
 +			break;
@@ -16251,14 +16304,15 @@ index 0000000..1f8400a
 +}
 diff --git a/src/SurrealEngine/SurrealEngine/Net/NetConnection.h b/src/SurrealEngine/SurrealEngine/Net/NetConnection.h
 new file mode 100644
-index 0000000..8a22279
+index 0000000..aa14930
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/Net/NetConnection.h
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,98 @@
 +#pragma once
 +
 +#include "BitStream.h"
 +#include "Sockets.h"
++#include <utility>
 +#include <chrono>
 +#include <deque>
 +#include <functional>
@@ -16315,6 +16369,7 @@ index 0000000..8a22279
 +	bool Confirmed(int channel, int sequence) const;	// whether that message and all before it have arrived
 +
 +private:
++	std::map<std::pair<int, int>, int> Hopeless;	// what could not be read, and how often it came
 +	static constexpr uint32_t Ids = 65536;		// 227 counts this far, older versions only to 16384 and 1024
 +	typedef std::chrono::steady_clock Clock;
 +
@@ -18288,10 +18343,10 @@ index 0000000..a6de86b
 +};
 diff --git a/src/SurrealEngine/SurrealEngine/Net/NetWorld.cpp b/src/SurrealEngine/SurrealEngine/Net/NetWorld.cpp
 new file mode 100644
-index 0000000..63f564d
+index 0000000..d9b4138
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/Net/NetWorld.cpp
-@@ -0,0 +1,855 @@
+@@ -0,0 +1,926 @@
 +#include "Precomp.h"
 +#include "NetWorld.h"
 +#include "Uz.h"
@@ -18370,7 +18425,7 @@ index 0000000..63f564d
 +	std::vector<uint8_t> Data;
 +	std::string Problem;
 +
-+	static void Get(std::shared_ptr<Http> self, std::string address, int size)
++	static void Get(std::shared_ptr<Http> self, std::string address, int size, int hops)
 +	{
 +		std::string rest = address.substr(address.find("//") == std::string::npos ? 0 : address.find("//") + 2);
 +		const size_t slash = rest.find('/');
@@ -18381,6 +18436,14 @@ index 0000000..63f564d
 +			port = std::atoi(host.c_str() + colon + 1);
 +			host.resize(colon);
 +		}
++		std::string asked;
++		for (const unsigned char c : path)
++		{
++			char code[4];
++			std::snprintf(code, sizeof(code), "%%%02X", c);
++			asked += c > 32 && c < 127 && c != '"' && c != '#' ? std::string(1, (char)c) : std::string(code);
++		}
++		path = asked;
 +		TcpSocket line;
 +		const uint32_t where = ::Net::Find(host);
 +		if (!where || !line.Connect(where, port, 8000) || !line.Send("GET " + path + " HTTP/1.0\r\nHost: " + host + "\r\nUser-Agent: Unreal\r\nConnection: close\r\n\r\n"))
@@ -18392,6 +18455,8 @@ index 0000000..63f564d
 +		std::string head;
 +		size_t start = std::string::npos;
 +		int quiet = 0;
++		long long length = -1;
++		std::string moved;
 +		while (!self->Stop && quiet < 20)
 +		{
 +			const std::string part = line.Receive(1000);
@@ -18401,19 +18466,40 @@ index 0000000..63f564d
 +				head += part;
 +				start = head.find("\r\n\r\n");
 +				if (start != std::string::npos)
++				{
 +					self->Data.assign(head.begin() + start + 4, head.end());
++					std::string small_ = Lower(head.substr(0, start));
++					if (const size_t at = small_.find("content-length:"); at != std::string::npos)
++						length = std::atoll(small_.c_str() + at + 15);
++					if (const size_t at = small_.find("\nlocation:"); at != std::string::npos)
++					{
++						moved = head.substr(at + 10, head.find('\r', at + 10) - at - 10);
++						moved.erase(0, moved.find_first_not_of(' '));
++					}
++				}
 +			}
 +			else
 +			{
 +				self->Data.insert(self->Data.end(), part.begin(), part.end());
 +			}
 +			self->Size = (int)self->Data.size();
-+			if (line.Closed || self->Data.size() > (size_t)512 << 20)
++			if (line.Closed || (length >= 0 && (long long)self->Data.size() >= length) || self->Data.size() > (size_t)512 << 20)
 +				break;
 +		}
 +		const std::string answer = head.substr(0, head.find("\r\n"));
 +		if (answer.find(" 200") == std::string::npos)
-+			self->Problem = "The server's web space does not have it.";
++		{
++			if (answer.find(" 30") != std::string::npos && moved.rfind("http://", 0) == 0 && hops < 4)
++			{
++				self->Data.clear();
++				self->Size = 0;
++				Get(self, moved, size, hops + 1);
++				return;
++			}
++			self->Problem = answer.empty() ? "The server's web space gave no answer." : "The server's web space says: " + answer + ".";
++		}
++		else if (length >= 0 && (long long)self->Data.size() < length)
++			self->Problem = "It broke off after " + std::to_string(self->Data.size() >> 10) + " of " + std::to_string(length >> 10) + " KB.";
 +		self->Done = true;
 +	}
 +};
@@ -18464,7 +18550,7 @@ index 0000000..63f564d
 +		const int32_t answer = Reply(question);
 +		const int version = std::atoi(Value(text, "VER").c_str());
 +		ByIdentity = version == 0 || version >= 227;
-+		Line.Say("NETSPEED 20000");
++		Line.Say("NETSPEED 100000");
 +		Line.Say("LOGIN RESPONSE=" + std::to_string(answer) + " URL=" + Options);
 +	}
 +	else if (text.rfind("USES ", 0) == 0)
@@ -18506,6 +18592,14 @@ index 0000000..63f564d
 +	else if (text.rfind("FAILURE", 0) == 0)
 +	{
 +		const std::string why = text.size() > 8 ? text.substr(8) : "";
++		// Some servers want a while between two visits, which a level change can be too short for
++		if (why.find("join request") != std::string::npos || why.find("seconds delay") != std::string::npos)
++		{
++			const size_t number = why.find_first_of("0123456789");
++			RetryIn = (number == std::string::npos ? 10 : std::clamp(std::atoi(why.c_str() + number), 1, 60)) + 1;
++			Fail("The server wants " + std::to_string(RetryIn) + " seconds between two visits. Trying again then.");
++			return;
++		}
 +		Fail(why == "NEEDPW" ? "This server wants a password." : why == "WRONGPW" ? "That is not the server's password." : why.empty() ? "The server does not let you in." : "The server says: " + why);
 +	}
 +	else if (text.rfind("BRAWL", 0) == 0)
@@ -18566,6 +18660,12 @@ index 0000000..63f564d
 +	}
 +	if (all)
 +	{
++		if (LineLost)
++		{
++			RetryIn = 1;
++			Fail("The server hung up while its files were coming. They are here now, so it is asked again.");
++			return;
++		}
 +		// Only now, as nothing is to change when the player does not get in
 +		for (const Needed& needed : Packages)
 +		{
@@ -18607,7 +18707,7 @@ index 0000000..63f564d
 +		return;
 +	}
 +	const Needed& needed = Packages[Fetching];
-+	if (!HttpFrom.empty())
++	if (!HttpFrom.empty() && Tries >= 0)
 +	{
 +		Web = std::make_shared<Http>();
 +		std::string from = HttpFrom;
@@ -18617,7 +18717,7 @@ index 0000000..63f564d
 +			from += '/';
 +		const std::string file = needed.File.empty() ? needed.Name + ".unr" : needed.File;
 +		LogMessage("Net: fetches " + from + file + (HttpPacked ? ".uz" : ""));
-+		std::thread(Http::Get, Web, from + file + (HttpPacked ? ".uz" : ""), needed.Size).detach();
++		std::thread(Http::Get, Web, from + file + (HttpPacked ? ".uz" : ""), needed.Size, 0).detach();
 +		return;
 +	}
 +	LogMessage("Net: asks the server for " + needed.Name);
@@ -18668,10 +18768,15 @@ index 0000000..63f564d
 +	{
 +		if (Got == 0 || (needed.Size > 0 && Got < needed.Size) || !Keep(needed, File))
 +		{
-+			Fail(Got == 0 ? "The server does not hand out all of its files. You need these:" : "A file did not arrive whole. Try again, or get these yourself:");
++			const std::string file = needed.File.empty() ? needed.Name : needed.File;
++			LogMessage("Net: " + file + " ended after " + std::to_string(Got) + " of " + std::to_string(needed.Size) + " bytes");
++			if (Got > 0)
++				RetryIn = 2;
++			Fail(Got == 0 ? "The server does not hand out " + file + ". You need these:" : file + " did not arrive whole: " + std::to_string(Got >> 10) + " of " + std::to_string(needed.Size >> 10) + " KB. Trying again.");
 +			return;
 +		}
 +		FileChannel = -1;
++		Tries = 0;
 +		Fetch();
 +	}
 +}
@@ -18689,8 +18794,17 @@ index 0000000..63f564d
 +{
 +	if (At == Failed)
 +		return;
-+	if (!Line.Tick())
++	if (!LineLost && !Line.Tick())
 +	{
++		// The web space does not care whether the game server still listens
++		if (At == Downloading && Web)
++		{
++			LogMessage("Net: the server hung up, its files go on coming");
++			LineLost = true;
++			return;
++		}
++		if (At == Downloading)
++			RetryIn = 2;		// what is here already does not have to come again
 +		Fail(Line.Problem);
 +		return;
 +	}
@@ -18716,14 +18830,26 @@ index 0000000..63f564d
 +			if (!why.empty() || !Keep(Packages[Fetching], data))
 +			{
 +				// The server itself may have what its web space lacks
-+				LogMessage("Net: " + (why.empty() ? std::string("the wrong file came") : why));
-+				HttpFrom.clear();
-+				if (!MayFetch)
++				const Needed& needed = Packages[Fetching];
++				const std::string file = needed.File.empty() ? needed.Name : needed.File;
++				if (why.empty())
++					why = "What came is another version of the file, " + std::to_string(data.size()) + " bytes.";
++				LogMessage("Net: " + file + ", try " + std::to_string(Tries + 1) + ": " + why);
++				if (++Tries < 3)
 +				{
-+					Fail("The files of this server could not be fetched. You need these:");
++					Fetch();
 +					return;
 +				}
++				if (!MayFetch || LineLost)
++				{
++					Fail(file + " could not be fetched. " + why + " You need these:");
++					return;
++				}
++				Tries = -1;		// this one from the server itself
++				Fetch();
++				return;
 +			}
++			Tries = 0;
 +			Fetch();
 +		}
 +	}
@@ -19149,10 +19275,10 @@ index 0000000..63f564d
 +}
 diff --git a/src/SurrealEngine/SurrealEngine/Net/NetWorld.h b/src/SurrealEngine/SurrealEngine/Net/NetWorld.h
 new file mode 100644
-index 0000000..a031438
+index 0000000..86d33ce
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/Net/NetWorld.h
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,98 @@
 +#pragma once
 +
 +#include "NetConnection.h"
@@ -19196,6 +19322,7 @@ index 0000000..a031438
 +	void LevelLoaded();
 +	void Gone(UActor* actor);
 +	void Leave();
++	int RetryIn = 0;								// seconds after which it is worth to knock again, when it has failed
 +	void SendNow() { if (At == Playing) Line.SendNow(); }
 +	bool Calling() const { return !Running.empty(); }	// the server has a function run right now
 +
@@ -19213,6 +19340,8 @@ index 0000000..a031438
 +	static bool Take(UFunction* function, UObject* object, const ArrayView<ExpressionValue>& args);
 +
 +private:
++	bool LineLost = false;							// the server hung up while its files were still coming from the web
++	int Tries = 0;									// for the file that is on its way
 +	struct ActorChannel { UActor* Actor = nullptr; bool Known = false, Broken = false; };
 +
 +	void Hear(const std::string& text);
@@ -45754,7 +45883,7 @@ index d16bbe0..52ee7a8 100644
  // Called by the host every frame; nullptr means the pad went away.
 diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ConsolePage.cpp b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ConsolePage.cpp
 new file mode 100644
-index 0000000..f1954d3
+index 0000000..d6dc375
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/ConsolePage.cpp
 @@ -0,0 +1,366 @@
@@ -45905,8 +46034,8 @@ index 0000000..f1954d3
 +					rows.push_back({ *part, color });
 +			}
 +			if ((int)rows.size() < fit + (int)Above)
-+				Above = (float)std::max(0, (int)rows.size() - fit);
-+			const int skip = (int)Above, many = std::min(fit, (int)rows.size() - skip);
++				Above = (float)std::max(reading ? 1 : 0, (int)rows.size() - fit);		// a short text fills the large window too
++			const int skip = reading ? std::max(std::min((int)Above - 1, (int)rows.size() - fit), 0) : (int)Above, many = std::min(fit, (int)rows.size() - skip);
 +			for (int i = 0; i < many; i++)
 +				paint.Text(rows[skip + many - 1 - i].first, left + 26.0f, outTop + 7.0f + i * lineHeight, 16.0f, rows[skip + many - 1 - i].second);
 +			if (rows.empty())
@@ -51706,10 +51835,10 @@ index 0000000..e14c237
 +};
 diff --git a/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/PlayerCharacter.cpp b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/PlayerCharacter.cpp
 new file mode 100644
-index 0000000..83a30dc
+index 0000000..52f759e
 --- /dev/null
 +++ b/src/SurrealEngine/SurrealEngine/UI/ConsoleMenu/PlayerCharacter.cpp
-@@ -0,0 +1,643 @@
+@@ -0,0 +1,704 @@
 +
 +#include "Precomp.h"
 +#include "PlayerCharacter.h"
@@ -51733,6 +51862,8 @@ index 0000000..83a30dc
 +#include "Utils/Logger.h"
 +#include "VM/ScriptCall.h"
 +#include <algorithm>
++#include <cctype>
++#include <set>
 +#include <cmath>
 +
 +namespace
@@ -52019,6 +52150,28 @@ index 0000000..83a30dc
 +		return OutfitList;
 +	try
 +	{
++		// Bodies of Unreal Tournament wear several pictures at once: cmdo1 to cmdo4, and cmdo2Blake for a face
++		if (std::all_of(mesh->Textures.begin(), mesh->Textures.end(), [](UTexture* texture) { return !texture; }))
++		{
++			std::set<std::string> names;
++			for (UTexture* texture : engine->packages->GetPackage(package)->GetAllObjects<UTexture>())
++				if (texture->USize() >= 128 && texture->VSize() >= 128)		// not the small portraits
++					names.insert(texture->Name.ToString());
++			for (const std::string& name : names)
++			{
++				const size_t digit = name.find_last_of("12345678");
++				if (digit == std::string::npos || digit == 0 || name.find("t_") != std::string::npos || name.find("T_") != std::string::npos)
++					continue;
++				const std::string set = name.substr(0, digit), face = name.substr(digit + 1);
++				if (!names.count(set + "1") || !names.count(set + "2"))
++					continue;
++				const bool faces = std::any_of(names.begin(), names.end(), [&](const std::string& other) { return other.size() > digit + 1 && other.rfind(set, 0) == 0 && std::isdigit((unsigned char)other[digit]) && std::isalpha((unsigned char)other[digit + 1]) && other.find("t_") == std::string::npos; });
++				if (faces ? !face.empty() : name == set + "1")
++					OutfitList.push_back({ package + "." + name, face.empty() ? set : set + " " + face });
++			}
++			if (OutfitList.size() > 1)
++				return OutfitList;
++		}
 +		for (UTexture* texture : engine->packages->GetPackage(package)->GetAllObjects<UTexture>())
 +		{
 +			const std::string name = texture->Name.ToString();
@@ -52046,6 +52199,39 @@ index 0000000..83a30dc
 +			return i;
 +	}
 +	return 0;
++}
++
++// The pictures that belong to an outfit made of several. False if it is none of those.
++static bool WearParts(UActor* actor)
++{
++	const std::vector<PlayerCharacter::Outfit>& list = PlayerCharacter::Outfits();
++	UMesh* mesh = actor->Mesh();
++	if (list.size() < 2 || !mesh || !std::all_of(mesh->Textures.begin(), mesh->Textures.end(), [](UTexture* texture) { return !texture; }))
++		return false;
++	const std::string path = list[std::max(PlayerCharacter::ChosenOutfit(), 1)].Path;
++	const size_t point = path.find('.'), digit = path.find_last_of("12345678");
++	if (point == std::string::npos || digit == std::string::npos || digit <= point)
++		return false;
++	static std::string known;
++	static UTexture* parts[8];
++	static ULevel* level = nullptr;
++	if (known != path || level != engine->Level)
++	{
++		known = path;
++		level = engine->Level;
++		Package* package = engine->packages->GetPackage(path.substr(0, point));
++		const std::string set = path.substr(point + 1, digit - point - 1);
++		for (int i = 0; i < 8; i++)
++		{
++			const std::string name = i == path[digit] - '1' ? path.substr(point + 1) : set + std::to_string(i + 1);
++			parts[i] = nullptr;
++			try { parts[i] = UObject::TryCast<UTexture>(package->GetUObject("Texture", name)); } catch (const std::exception&) {}
++		}
++	}
++	actor->Skin() = nullptr;
++	for (int i = 0; i < 8; i++)
++		actor->MultiSkins()[i] = parts[i];
++	return true;
 +}
 +
 +UTexture* PlayerCharacter::OutfitSkin()
@@ -52181,12 +52367,16 @@ index 0000000..83a30dc
 +		}
 +	}
 +
-+	UTexture* skin = OutfitSkin();
++	// The picture in Player Setup shows the same
++	const bool parts = WearParts(Characters()[chosen].Body()->GetDefaultObject<UActor>());
++	UTexture* skin = parts ? nullptr : OutfitSkin();
 +	if (!skin)
 +		skin = Characters()[chosen].Body()->GetDefaultObject<UActor>()->Skin();
 +	if (player->Skin() != skin)
 +		player->Skin() = skin;
 +	Dress(player, Characters()[chosen]);
++	if (parts && player->Mesh() == Characters()[chosen].Body()->GetDefaultObject<UActor>()->Mesh())
++		WearParts(player);
 +}
 +
 +// Gives the player the body and the voice of who he is to be, or his own ones back.
@@ -61750,7 +61940,7 @@ index 0000000..d9c8da8
 +if __name__ == '__main__':
 +    sys.exit(main())
 diff --git a/uwp/AppxManifest.xml b/uwp/AppxManifest.xml
-index b128687..b90c2b4 100644
+index b128687..c7180bb 100644
 --- a/uwp/AppxManifest.xml
 +++ b/uwp/AppxManifest.xml
 @@ -8,7 +8,7 @@
@@ -61758,7 +61948,7 @@ index b128687..b90c2b4 100644
        Name="Rockso85.SurrealX"
        Publisher="CN=SurrealUWPDev"
 -      Version="1.0.0.0"
-+      Version="2.4.0.0"
++      Version="2.4.1.0"
        ProcessorArchitecture="x64" />
  
    <Properties>

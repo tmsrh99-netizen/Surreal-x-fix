@@ -6,6 +6,23 @@ together from the patches themselves: every version that is in the history of th
 compared with the one before it. Numbers that are missing were test builds or went straight into the
 next one.
 
+## 2.4.1 (31 December 2026)
+
+**Fixed**
+- Files from servers: each one is tried three times, one that breaks off is noticed, moved addresses and names with
+  spaces work, and one failure no longer spoils all files after it. If the server hangs up meanwhile, the rest still
+  comes, and the server is asked again. When something fails, the message names the file and the reason.
+- Between two levels of a server, the game shows which file it is getting.
+- Servers that want some seconds between two visits are asked again after that time. Until now the game gave up, which
+  happened with levels that one leaves quickly.
+- What can never be read from a server is no longer asked for again and again, which held up what came after it.
+- Servers are told that this line can take more, up to what they allow. That helps where much is going on.
+- The console stays large when you scroll up, also when only a little has been said.
+- Characters of Unreal Tournament, like the Male Commando, wear their clothes: four pictures at once instead of none
+  or one for everything. Skin chooses among whole outfits with their faces.
+
+Downloads were checked with a web space that broke off twice for every file.
+
 ## 2.4.0 (31 December 2026)
 
 **New, all of it for Unreal 227k**
