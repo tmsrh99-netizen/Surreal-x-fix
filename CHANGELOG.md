@@ -6,7 +6,16 @@ together from the patches themselves: every version that is in the history of th
 compared with the one before it. Numbers that are missing were test builds or went straight into the
 next one.
 
-## 2.4.2 (2026-12-31)
+## 2.4.3 (31 December 2026)
+
+**New**
+- When a mod looks for a file that is not installed, a short message names the mod and the file, once for each file.
+  Switch: "Say what mods are missing", on the page with the HUD settings.
+
+**Fixed**
+- A file that a mod had looked for in vain counted as installed from then on.
+
+## 2.4.2 (31 December 2026)
 
 **Fixed**
 - Teleporters let you through even when items lie in them. Unreal remembers only four things that touch something, and
