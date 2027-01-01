@@ -6,6 +6,15 @@ together from the patches themselves: every version that is in the history of th
 compared with the one before it. Numbers that are missing were test builds or went straight into the
 next one.
 
+## 2.4.4 (31 December 2026)
+
+**New**
+- The pages of mods, mutators and game types say which files a mod needs that are not installed, before you switch it on.
+  The switch "Say what mods are missing" counts for this too.
+
+**Fixed**
+- Mods that were in the game folder before `more-mods.py` ran are known by their proper names and descriptions.
+
 ## 2.4.3 (31 December 2026)
 
 **New**
