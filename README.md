@@ -1,11 +1,15 @@
-# Surreal X, extended
+# Surreal X, extended: Unreal Gold on Xbox Series X|S
 
-**Unreal Gold on an Xbox Series X|S in Developer Mode**, with co-op style single player, mods, modern
-lighting and online play.
+**Play Unreal Gold (Unreal and Return to Na Pali) on an Xbox Series X or Series S in Developer Mode**, with
+co-op style single player, mods, modern lighting and online play. An unofficial, extended version of the
+Surreal X port.
+
+**[Download the latest release](https://github.com/tmsrh99-netizen/Surreal-x-fix/releases/latest)** ·
+[Install it](#install-it) · [Report a bug](#found-a-bug)
 
 This repository holds a patch for [Surreal X](https://github.com/Rockso85/Surreal-X), the Xbox port of
 [Surreal Engine](https://github.com/dpjudas/SurrealEngine), and the workflow that builds the app from both.
-There are no ready-made downloads here: you build the app with one click and install it yourself. Unreal
+Download the finished app from the releases, or [build it yourself](#build-it-yourself) with one click. Unreal
 Gold is not included. You need your own copy.
 
 What changed from version to version is in the [changelog](CHANGELOG.md), and
@@ -105,18 +109,10 @@ When each part came is in the [changelog](CHANGELOG.md).
 - `more-mods.py` and `hd-textures.py`, explained below.
 - A workflow that builds the app from the source and this patch.
 
-## Build it
-
-1. Fork this repository, or use your own copy of it.
-2. Open **Actions > Build Surreal X (FTP) > Run workflow**.
-3. When it is done, download **SurrealX-FTP** at the bottom of the run and unpack it. It has the app
-   (`SurrealX.msix`), a certificate and a package the app depends on.
-
-The workflow takes the source of Surreal X at a fixed commit, applies `surreal-x-ftp.patch`, and compiles it.
-
 ## Install it
 
-1. Put the Xbox into Developer Mode and turn on Device Portal in Dev Home.
+1. Get the zip file from the [latest release](https://github.com/tmsrh99-netizen/Surreal-x-fix/releases/latest) and
+   unpack it on a computer. Put the Xbox into Developer Mode and turn on Device Portal in Dev Home.
 2. In Device Portal, install the certificate `SurrealUWPDev.cer`. Every build has a new one.
 3. Add `SurrealX.msix`, with the VCLibs package as its dependency.
 4. In Dev Home, set the app's type to **Game**. As an app it gets far less of the console.
@@ -126,6 +122,15 @@ The workflow takes the source of Surreal X at a fixed commit, applies `surreal-x
      **Game > Get New Files** fetches what was added since.
 
 Later versions go over the older one. Settings and saves stay.
+
+## Build it yourself
+
+1. Fork this repository, or use your own copy of it.
+2. Open **Actions > Build Surreal X (FTP) > Run workflow**.
+3. When it is done, download **SurrealX-FTP** at the bottom of the run and unpack it. It has the app
+   (`SurrealX.msix`), a certificate and a package the app depends on.
+
+The workflow takes the source of Surreal X at a fixed commit, applies `surreal-x-ftp.patch`, and compiles it.
 
 ## Scripts for the computer
 
@@ -225,6 +230,12 @@ on a PC; it has not been tried between real consoles yet.
 - Missing on purpose: the level editor, web administration, recording demos, and the anti-cheat of 227.
 - Not there yet, all of it only in the experimental 227j and 227k: bodies that go limp, plants scattered over
   land, levels inside levels, and the database for mods.
+
+## Found a bug?
+
+Write to **[theaverageshazbot@gmail.com](mailto:theaverageshazbot@gmail.com)** or open an
+[issue](https://github.com/tmsrh99-netizen/Surreal-x-fix/issues). Please say which version you have, which level
+you were in, whether it also happens with the mods switched off, and add the log or a picture if you can.
 
 ## Credits and licence
 
