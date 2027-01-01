@@ -6,6 +6,15 @@ together from the patches themselves: every version that is in the history of th
 compared with the one before it. Numbers that are missing were test builds or went straight into the
 next one.
 
+## 2.4.2 (2026-12-31)
+
+**Fixed**
+- Teleporters let you through even when items lie in them. Unreal remembers only four things that touch something, and
+  mods that hand out items at the start of a level, like AgePack, filled a portal with them before you got there. In
+  the chapter levels of Nightmare that meant falling to your death.
+- A mod that looks up a setting of something that is not installed no longer has its script cut off there. It carries on
+  without it, as in the real game.
+
 ## 2.4.1 (31 December 2026)
 
 **Fixed**

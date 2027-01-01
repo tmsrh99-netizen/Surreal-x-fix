@@ -1,5 +1,5 @@
 diff --git a/README.md b/README.md
-index 372b761..f60689d 100644
+index 372b761..5026755 100644
 --- a/README.md
 +++ b/README.md
 @@ -7,17 +7,19 @@ maps, textures, sounds and music are read from your own Unreal Gold install on a
@@ -7,7 +7,7 @@ index 372b761..f60689d 100644
  ## Status
  
 -1.0.0 is a playable single-player build. Working on hardware: boot to the campaign, level travel,
-+2.4.1 is a playable build, for one player, for joining servers and for hosting games. Working on hardware: boot to the campaign, level travel,
++2.4.2 is a playable build, for one player, for joining servers and for hosting games. Working on hardware: boot to the campaign, level travel,
  save and load, XAudio2 music and sound, gamepad movement and combat, rumble, and the console menu
  (new game, save, load, settings, quit).
  
@@ -31,7 +31,7 @@ index 372b761..f60689d 100644
  4. **Deploy.**
  
 -        WinAppDeployCmd.exe install -file SurrealX-1.0.msix -ip <console-ip>
-+        WinAppDeployCmd.exe install -file SurrealX-2.4.1.msix -ip <console-ip>
++        WinAppDeployCmd.exe install -file SurrealX-2.4.2.msix -ip <console-ip>
  
     The first pairing also needs `-pin <pin>` from Dev Home → *Show Visual Studio Pin*; later
     deploys only need the IP.
@@ -27357,7 +27357,7 @@ index a457b9a..e4a97d4 100644
  		vec3 extents = vec3(std::max(texWidth, texHeight) * 0.5f * DrawScale());
  		bbox.min = location - extents;
 diff --git a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor_Touch.cpp b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor_Touch.cpp
-index 7076ca1..ae2e8e6 100644
+index 7076ca1..83488d4 100644
 --- a/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor_Touch.cpp
 +++ b/src/SurrealEngine/SurrealEngine/Packages/Engine/Actors/UActor_Touch.cpp
 @@ -1,8 +1,13 @@
@@ -27374,11 +27374,31 @@ index 7076ca1..ae2e8e6 100644
  
  void UActor::CheckPendingTouch()
  {
-@@ -22,12 +27,22 @@ void UActor::CheckPendingTouch()
+@@ -22,12 +27,55 @@ void UActor::CheckPendingTouch()
  	}
  }
  
 +void (*UActor::BeforeDeadlyTouch)(UActor* player) = nullptr;
++
++// An actor remembers only a few others that touch it. Four things lying in a teleporter must not keep the
++// player out of it, so somebody who walks in takes the place of something that lies there.
++template<typename List>
++static void MakeRoom(UActor* holder, UActor* comer, List list, int size)
++{
++	const bool player = UObject::TryCast<UPlayerPawn>(comer) != nullptr;
++	if (!player && (!UObject::TryCast<UPlayerPawn>(holder) || comer->IsA("Inventory")))
++		return;
++	UActor* thing = nullptr;
++	for (int i = 0; i < size; i++)
++	{
++		if (!list[i] || list[i] == comer)
++			return;
++		if (!thing && list[i]->IsA("Inventory"))
++			thing = list[i];
++	}
++	if (thing)
++		holder->UnTouch(thing);
++}
 +
  void UActor::Touch(UActor* actor)
  {
@@ -27394,10 +27414,23 @@ index 7076ca1..ae2e8e6 100644
 +			BeforeDeadlyTouch(actor);
 +	}
 +
++	if (engine->LaunchInfo.IsUnrealTournament_469())
++	{
++		MakeRoom(this, actor, Touching_UT469(), (int)Touching_UT469().size());
++		MakeRoom(actor, this, actor->Touching_UT469(), (int)actor->Touching_UT469().size());
++	}
++	else
++	{
++		MakeRoom(this, actor, Touching(), TouchingArraySize);
++		MakeRoom(actor, this, actor->Touching(), TouchingArraySize);
++	}
++	if (bDeleteMe() || actor->bDeleteMe())
++		return;
++
  	if (engine->LaunchInfo.IsUnrealTournament_469())
  	{
  		auto TouchingArray = Touching_UT469();
-@@ -124,6 +139,22 @@ void UActor::Touch(UActor* actor)
+@@ -124,6 +172,22 @@ void UActor::Touch(UActor* actor)
  	}
  }
  
@@ -58697,7 +58730,7 @@ index 3943d6d..d05101b 100644
 +	Array<Expression*> Args;
  };
 diff --git a/src/SurrealEngine/SurrealEngine/VM/ExpressionEvaluator.cpp b/src/SurrealEngine/SurrealEngine/VM/ExpressionEvaluator.cpp
-index ff50042..2cc78aa 100644
+index ff50042..8670a25 100644
 --- a/src/SurrealEngine/SurrealEngine/VM/ExpressionEvaluator.cpp
 +++ b/src/SurrealEngine/SurrealEngine/VM/ExpressionEvaluator.cpp
 @@ -1,5 +1,6 @@
@@ -58716,7 +58749,17 @@ index ff50042..2cc78aa 100644
  
  	Result.Value = ExpressionValue::ObjectValue(newObj);
  }
-@@ -471,7 +474,7 @@ void ExpressionEvaluator::Expr(FloatToByteExpression* expr)
+@@ -204,7 +207,8 @@ void ExpressionEvaluator::Expr(ClassContextExpression* expr)
+ 	}
+ 	else
+ 	{
+-		Frame::ThrowException("Class reference is None");
++		// The game notes it and carries on, as with an object that is not there
++		Result.Result = StatementResult::AccessedNone;
+ 	}
+ }
+ 
+@@ -471,7 +475,7 @@ void ExpressionEvaluator::Expr(FloatToByteExpression* expr)
  
  void ExpressionEvaluator::Expr(FloatToIntExpression* expr)
  {
@@ -58725,7 +58768,7 @@ index ff50042..2cc78aa 100644
  }
  
  void ExpressionEvaluator::Expr(FloatToBoolExpression* expr)
-@@ -506,7 +509,8 @@ void ExpressionEvaluator::Expr(StringToIntExpression* expr)
+@@ -506,7 +510,8 @@ void ExpressionEvaluator::Expr(StringToIntExpression* expr)
  
  void ExpressionEvaluator::Expr(StringToBoolExpression* expr)
  {
@@ -58735,7 +58778,7 @@ index ff50042..2cc78aa 100644
  }
  
  void ExpressionEvaluator::Expr(StringToFloatExpression* expr)
-@@ -571,7 +575,7 @@ void ExpressionEvaluator::Expr(IntToStringExpression* expr)
+@@ -571,7 +576,7 @@ void ExpressionEvaluator::Expr(IntToStringExpression* expr)
  
  void ExpressionEvaluator::Expr(BoolToStringExpression* expr)
  {
@@ -58744,7 +58787,7 @@ index ff50042..2cc78aa 100644
  }
  
  void ExpressionEvaluator::Expr(FloatToStringExpression* expr)
-@@ -582,7 +586,7 @@ void ExpressionEvaluator::Expr(FloatToStringExpression* expr)
+@@ -582,7 +587,7 @@ void ExpressionEvaluator::Expr(FloatToStringExpression* expr)
  void ExpressionEvaluator::Expr(ObjectToStringExpression* expr)
  {
  	UObject* obj = Eval(expr->Value).Value.ToObject();
@@ -58753,7 +58796,7 @@ index ff50042..2cc78aa 100644
  }
  
  void ExpressionEvaluator::Expr(NameToStringExpression* expr)
-@@ -686,9 +690,9 @@ void ExpressionEvaluator::Expr(NativeFunctionExpression* expr)
+@@ -686,9 +691,9 @@ void ExpressionEvaluator::Expr(NativeFunctionExpression* expr)
  	Call(NativeFunctions::FuncByIndex[expr->nativeindex], expr->Args);
  }
  
@@ -58866,7 +58909,7 @@ index bf083e6..66b7b80 100644
 +	virtual void Expr(NewInstructionExpression* expr) = 0;
  };
 diff --git a/src/SurrealEngine/SurrealEngine/VM/Frame.cpp b/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
-index a5fac40..0b25336 100644
+index a5fac40..0dcbbee 100644
 --- a/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
 +++ b/src/SurrealEngine/SurrealEngine/VM/Frame.cpp
 @@ -1,5 +1,12 @@
@@ -59296,6 +59339,15 @@ index a5fac40..0b25336 100644
  					PushValue(ExpressionValue::ObjectValue(newObj));
  					PopExpr();
  				}
+@@ -1057,7 +1249,7 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
+ 					}
+ 					else
+ 					{
+-						Frame::ThrowException("Class reference is None");
++						result.Result = StatementResult::AccessedNone; // noted, and it carries on
+ 						PushValue(ExpressionValue::NothingValue());
+ 						PopExpr();
+ 					}
 @@ -1523,6 +1715,8 @@ ExpressionEvalResult Frame::RunExpr(Expression* statementExpr, UObject* self, UO
  				else
  				{
@@ -61940,7 +61992,7 @@ index 0000000..d9c8da8
 +if __name__ == '__main__':
 +    sys.exit(main())
 diff --git a/uwp/AppxManifest.xml b/uwp/AppxManifest.xml
-index b128687..c7180bb 100644
+index b128687..1281f9f 100644
 --- a/uwp/AppxManifest.xml
 +++ b/uwp/AppxManifest.xml
 @@ -8,7 +8,7 @@
@@ -61948,7 +62000,7 @@ index b128687..c7180bb 100644
        Name="Rockso85.SurrealX"
        Publisher="CN=SurrealUWPDev"
 -      Version="1.0.0.0"
-+      Version="2.4.1.0"
++      Version="2.4.2.0"
        ProcessorArchitecture="x64" />
  
    <Properties>
