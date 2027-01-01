@@ -6,6 +6,19 @@ together from the patches themselves: every version that is in the history of th
 compared with the one before it. Numbers that are missing were test builds or went straight into the
 next one.
 
+## 2.4.5 (1 January 2027)
+
+**New**
+- "Steady guns": a few guns of mods swing across the whole screen while you walk, in the real game too. They are held
+  as calmly as the others now. Switch it off, on the page with the HUD settings, to have them as they were made.
+
+**Fixed**
+- Servers with another build of Botpack, Emitter or UPak were turned down with "The server runs another version of
+  Unreal than yours". The server's files are fetched now, and your own come back when you leave.
+- Servers that hand out their files packed: every file was turned down as "did not arrive whole", over and over. They
+  are unpacked now.
+- Files whose ending is in capitals, like `.UAX`, `.UTX` and `.U`, were not found.
+
 ## 2.4.4 (31 December 2026)
 
 **New**
