@@ -6,6 +6,65 @@ together from the patches themselves: every version that is in the history of th
 compared with the one before it. Numbers that are missing were test builds or went straight into the
 next one.
 
+## 2.5 (2 January 2027)
+
+**Online, new**
+- **Play its mode**: View on a server in Online Servers fetches its files and runs its own game, alone or hosted for
+  others. These are the scripts of that server and no imitation. What the server tells about its settings is taken over
+  and shown. What only stands on the server's disk cannot be known, and the page says so.
+- **Chat**: answers that fit what was just said, your own lines, what you said before and the names of the others. What
+  you type finds the lines that go on from it. In the Game menu, and as a button in Customize Controls.
+- The list of servers stays, also over the next start, until you search anew. It opens while you are on a server too.
+- Files come in the background: the other menus and the game go on, and the bar at the top says how far it is.
+- Whoever is put out of a server learns why, on the screen, in the console and in the log.
+- The log lists every server that answered, with its rules and mutators.
+
+**Online, fixed**
+- Doors, lifts, levers and other moving things were not there on servers. That was also why one got stuck in open
+  doorways.
+- Messages about the 511th thing in a level were read one bit short, and all that followed in the packet was nonsense.
+  Things were missing, and players were thrown out or left standing as spectators. On busy servers it happened all the time.
+- Walking on slopes and stairs jerked about three times a second. The eyes follow the body smoothly now.
+- A server that is about to change its level, and files that its web space has in another version, no longer lead into an
+  endless loop.
+- Messages that a server's own display swallows are in the console as well.
+
+**Mods, new**
+- **Get Mods**: finds mods, levels and campaigns on the web and puts them straight into the game, from .zip, .7z, .umod
+  and .uz. It follows the links of ordinary pages, so it is not bound to one site: the Unreal Archive, OldUnreal, Medor's
+  collection, UnrealSP and the Internet Archive are there, and any address can be typed or listed in
+  `System/mod-sources.txt`. It names what a mod still needs and looks for that too, also on the web spaces of servers you
+  have visited.
+- **Downloaded Files**: makes what servers gave you part of your own game.
+- Saves remember which mods and mutators were on.
+
+**Menus and controls, new**
+- **Unreal's own menus** and every window that a mod or a server opens work with the controller: the left stick moves the
+  pointer, the D-pad goes from button to button, A clicks, B closes, Y types. In the Tools menu, or on the Menu button.
+- Lists go faster the longer you hold, and LT and RT jump ten lines.
+- A row of guns as another way to choose: LB and RB step along it while you go on looking, running and firing. It is the
+  usual way online, where the wheel got in the way. Time no longer slows down there.
+- Aim help counts for players and bots in matches, online too, but not for team mates. Zoomed in, the speed has a setting.
+- "Last weapon" and "Chat" as buttons. A voice of your choice in Player Setup.
+- Title music: the original, a longer version, a random song, or none.
+- Health bars on servers: ours or the server's.
+
+**Fixed**
+- Characters of Unreal Tournament were black, as their skins were never put on, and in Player Setup they leaned with the
+  camera.
+- A mutator made for a newer version of 227 could crash the game. It is told now, and the game goes on.
+- Laser beams of some mods were drawn twice, as new things had their first turn one picture too late.
+
+**Faster**
+- Windows and displays of mods with small mistakes in their scripts held the game down to 15 pictures a second, as every
+  mistake was worked out and written down with every picture.
+- Music is made at the speed the console plays it, and no longer converted.
+- The log says what part of the drawing takes how long when it is slow.
+
+**Changed**
+- Vibration is 4 of 10 unless you have set it.
+- View shows or hides the log in the console page, as LT jumps through lists now.
+
 ## 2.4.5 (1 January 2027)
 
 **New**

@@ -67,10 +67,11 @@ When each part came is in the [changelog](CHANGELOG.md).
 ### Menus
 - Laid out like Unreal Gold's own, in several of its looks, with explanations for every setting.
 - A console that shows everything as it comes in, with an explained list of commands and what can follow them.
+- Unreal's own menus, and the windows that mods and servers open, with a pointer on the left stick.
 - An inventory page, a page after dying, Player Setup with characters, skins and team, save slots and autosaves.
 
 ### Controls
-- Every button can be set. Weapon wheel, dodge button, adjustable sticks.
+- Every button can be set. Weapon wheel or a row of guns, dodge button, adjustable sticks.
 - Help with aiming, more of it for small creatures, and shots that go to the crosshair, as choices.
 - A camera behind the player, with distance and side.
 - A number pad for doors that ask for a security code.
@@ -91,6 +92,7 @@ When each part came is in the [changelog](CHANGELOG.md).
 - Everything can be switched: a mod, one gun or creature of it, a mutator, and the settings that mods have.
 - Look inside a mod, with turning models, and try what is in it.
 - Descriptions for guns, creatures, items and mutators, from their own texts, from their scripts, or written here.
+- **Get Mods** finds mods on the web and installs them, with what they need.
 - Sets of mods, creature swaps, and taming for guns that are far too strong.
 - Mutators work as in the real game, and those that get in each other's way are pointed out.
 
@@ -98,6 +100,8 @@ When each part came is in the [changelog](CHANGELOG.md).
 - A list of running servers, with players and ping, and joining those with Unreal 227.
 - What you do not have is fetched while joining, and mods on servers are understood.
 - Servers with a GemDagger: their goods show up in the shop and are bought there.
+- The mode of a server, run from its own files, alone or hosted.
+- A chat page with answers to choose from.
 - Host co-op or matches for other consoles and PCs, at home or over the internet.
 
 ### Repairs to the game itself
@@ -202,6 +206,16 @@ put it into the game folder yourself.
 Joining was tested with dedicated servers of Unreal 227i and 227k. Servers of older versions are listed but
 cannot be joined.
 
+**View** on a server takes over its mode: its files come to you, and its own game runs on your console, alone or for
+guests. Later it is under **Mods > Server Modes**. Settings that a server does not tell stay as the mod has them.
+
+## Getting mods on the console
+
+**Mods > Get Mods** opens pages of the web as lists. Gold lines are files: A fetches one, unpacks it and puts every part in
+its place, without ever replacing what is there. If something is missing, X looks for it. To add a page or a file of
+your own, type its address there, or put a line like `My page=https://example.com/mods/` into
+`System/mod-sources.txt`. Some sites, ModDB among them, only let in real browsers, and .rar archives cannot be opened.
+
 ## Hosting a game
 
 **Game > Host a Game**: choose a level, the rules (co-op, deathmatch, team games, or rules that a mod
@@ -239,6 +253,7 @@ you were in, whether it also happens with the mods switched off, and add the log
 
 ## Credits and licence
 
+- 7-Zip's decoder by Igor Pavlov, which is in the public domain.
 - [Surreal Engine](https://github.com/dpjudas/SurrealEngine) by Magnus Norddahl, Lupert Everett and contributors
 - [Surreal X](https://github.com/Rockso85/Surreal-X) by Rockso85, the port to the Xbox
 - [OldUnreal](https://www.oldunreal.com), who keep Unreal alive with their patches
